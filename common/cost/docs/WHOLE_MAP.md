@@ -1,6 +1,6 @@
 # 整图 cost 与历史导航工具
 
-新增独立的 [SCAN 盒内 LIO 体素与定时局部 cost](LOCAL_COST.md)：`ros2 launch Entrance/launch/sim/local.launch.py model:=tiny rviz:=true`。它维护有界体素输入，不依赖整图落盘，使用独立 `/entry/local/*` 话题；当前仅输出代价，尚未加入 SCAN 优化器。
+新增独立的 [SCAN 盒内 LIO 体素与定时局部 cost](LOCAL_COST.md)：`ros2 launch Entrance/launch/sim/cost.launch.py model:=tiny rviz:=true`。它维护有界体素输入，不依赖整图落盘，使用独立 `/entry/local/*` 话题；当前仅输出代价，尚未加入 SCAN 优化器。
 
 当前流程：`/faster_lio/cloud_registered` → 累计完整 PCD → 初始/goal 到达时整图推理 → cost < 0.5 稀疏多层表面 A* → SCAN。目标由 RViz interactive marker 提供，起点取当前机器人 base。完整启动与操作见 [人工目标探索](../../planning/docs/EXPLORATION.md)。
 
@@ -12,13 +12,13 @@
 
 显式启用 GPMP 时，复用同次聚合的完整 cost 体素与缓存 KD-tree，保留高 cost 惩罚；优化结果检查观测表面连通性和连续查询 cost（严格 < 0.5）。失败保持停车。`maps/<版本>/map.json` 记录 `cost_only` 策略、计数和分阶段耗时；无稠密 EDT/DC，也不经 PCD 写入后重新读取才能规划。完整模型输入、保存点云及 SCAN 原始雷达保持现有流程。
 
-在线配置选择 `planner_backend: surface`；用 `ros2 launch Entrance/launch/sim/navigation.launch.py planner_backend:=dc rviz:=true` 对照旧 DC 后端。独立静态 `planner` 工具默认仍使用 DC，旧后端及其几何参数不变。
+在线配置选择 `planner_backend: surface`；用 `ros2 launch Entrance/launch/offline/navigation.launch.py planner_backend:=dc rviz:=true` 对照旧 DC 后端。独立静态 `planner` 工具默认仍使用 DC，旧后端及其几何参数不变。
 
 ```bash
 cd /home/cjh/Pure3D_ws
-ros2 launch Entrance/launch/sim/whole_map.launch.py config:=Entrance/config/navigation.yaml mode:=cost
+ros2 launch Entrance/launch/offline/whole_map.launch.py config:=Entrance/config/navigation.yaml mode:=cost
 # 独立导航终端：
-ros2 launch Entrance/launch/sim/navigation.launch.py rviz:=true
+ros2 launch Entrance/launch/offline/navigation.launch.py rviz:=true
 ```
 
 Gazebo、Faster-LIO、Entry 和导航保持独立入口与生命周期。运行一套同 ROS 域的实例；`Ctrl+C` 后 Entry 排空任务并保存最终完整几何和 cost。

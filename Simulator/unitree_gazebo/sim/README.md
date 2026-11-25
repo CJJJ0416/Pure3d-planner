@@ -94,31 +94,19 @@ Faster-LIO 原始 IMU 位姿保留在 `/faster_lio/raw_odometry`，其原始 TF 
 
 ```bash
 source /opt/ros/humble/setup.bash
-./Entrance/shell/total_terminal.sh --scene terrain-prepared --flight-type 4 --planner-backend light_scan --model tiny
+./Entrance/shell/total_terminal.sh --scene terrain-gentle --flight-type 4 --planner-backend light_scan --model tiny
 ```
 
-`terrain-prepared` 读取 `datasets/simulation/gazebo_terrain/` 的 world、STL 和出生位姿。可用 `PURE3D_TERRAIN_OUTPUT` 指向其他已导出的目录。需要从原始 terrain-generator 场景重新导出时，使用 `--scene terrain` 或在独立入口设置 `PURE3D_SIM_SCENE=terrain`。
+`terrain-gentle` 是唯一运行场景，读取 `datasets/simulation/gazebo_terrain_gentle/`，源网格位于 `datasets/simulation/terrain_gentle_20261124/scene/`。默认出生点约 `(-17.317, 3.400, 0.400)`，楼层高度不变，楼梯坡度减半、单级不超过 0.10 m、宽度为原来的 1.5 倍。
 
-历史参考场景 `datasets/wfc_capability_dr_v2/scene_20261109/terrain.obj` 为 3 层、173,340 个三角形。`prepare_world.py` 将全部源三角形导出为 STL，可视和碰撞共用同一网格；坐标保持米制、Z 向上、源场景朝向与孔洞。STL 使用 float32 坐标，不作简化或凸包。
+旧 terrain 的 world、STL、VST 和场景入口已删除。历史实验记录和模型权重保留。生成器的参数预设位于 `Simulator/geneator/configs/terrain_gentle_base.json`，无需依赖旧地图目录。
 
-导出 terrain 场景时，下方额外添加静态 `ground_plane`，防止离开场景边界后无限下落。地面放在 Mesh 最低点以下至少 5 cm，并向下取整到 5 cm；历史参考场景为 `z=-1.0 m`，低于原 Mesh 最低点 `-0.948 m`。地面可视范围 200 × 200 m，ODE 平面碰撞无限延伸。设置 terrain 模式后重新运行 `ros2 launch Entrance/launch/sim/gazebo.launch.py` 即可自动更新世界，无需重新编译。此前的 Faster-LIO 测试结果对应添加该地面之前的场景。
-
-地面碰撞已在独立 Gazebo 实例验证：将半径 0.15 m 的球放在场景外 `x=30 m`，从 `z=1 m` 下落，最终球心稳定在 `z=-0.85 m`。报告位于 `docs/reports/gazebo_ground_validation/report.json`；该检查未启动 Faster-LIO。
-
-terrain 模式自动选择指定楼层的楼梯平整入口，检查 0.8 × 0.6 m 范围的 9 个竖直支撑与净空探针，再以地面上方 0.4 m 的 base 初始高度生成模型。历史参考位姿约 `(-8.659, 1.700, 0.400)`。这是有限探针检查；运行验证进一步检查机器人实际站立高度。Gazebo 场景与真值使用 `world`，地图通过首帧静态锚定与场景对齐。
-
-```bash
-source /opt/ros/humble/setup.bash
-# 使用已有的另一个 terrain-generator 场景或楼层
-PURE3D_SIM_SCENE=terrain PURE3D_TERRAIN_SCENE=/absolute/path/scene_123 PURE3D_TERRAIN_FLOOR=1 ros2 launch Entrance/launch/sim/gazebo.launch.py
-```
-
-场景须包含生成器的 `terrain.obj`、`scene.json`、楼梯入口单元与楼层元数据。也可以用 `x:=... y:=... height:=... yaw:=...` 覆盖出生位姿。覆盖位姿由调用者选择，不经过自动探针检查。
+Gazebo 保留 z=-1 m 的无限碰撞地面。几何与真值使用 world，LIO 通过首帧锚定接入。按全局路径运行 costnav-mppi 时，启动顺序为站立、RL、P 缓停、LIO、cost、VST 全局规划。拖动 interactive GOAL 后查看紫色全局路径，再在键盘终端按 P 恢复。
 
 | 路径或环境变量 | 用途 |
 |---|---|
 | `.cache/gazebo_ws/{build,install,log}` | 独立 colcon 产物，15 个包 |
-| `datasets/simulation/gazebo_terrain/` | 转换场景、出生位姿与源 SHA256 报告 |
+| `datasets/simulation/gazebo_terrain_gentle/` | 转换场景、出生位姿与源 SHA256 报告 |
 | `outputs/gazebo_validation/` | 在线测试报告、日志、真值/LIO 轨迹、累积地图 PCD |
 | `PURE3D_SIM_ROOT` | 修改构建与安装根目录 |
 | `LIBTORCH_ROOT` | 默认 `$HOME/third_party_lib/libtorch` |
@@ -142,4 +130,4 @@ MID360 插件当前为瞬时射线快照，逐点 offset_time 均为零；本测
 
 ## Entry 分块与 cost
 
-建图就绪后可运行 `ros2 launch Entrance/launch/sim/whole_map.launch.py mode:=blocks rviz:=true` 验收分块和节点，或 `ros2 launch Entrance/launch/sim/whole_map.launch.py mode:=cost rviz:=true` 启用 best56。完整接口与测试见 [Entry 说明](../../../common/README.md)。应用本次坐标约定后，需要重新构建并手动重启 Gazebo 与 Faster-LIO，使旧 TF 发布者退出。
+建图就绪后可运行 `ros2 launch Entrance/launch/offline/whole_map.launch.py mode:=blocks rviz:=true` 验收分块和节点，或 `ros2 launch Entrance/launch/offline/whole_map.launch.py mode:=cost rviz:=true` 启用 best56。完整接口与测试见 [Entry 说明](../../../common/README.md)。应用本次坐标约定后，需要重新构建并手动重启 Gazebo 与 Faster-LIO，使旧 TF 发布者退出。

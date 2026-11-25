@@ -2,9 +2,14 @@
 # Usage：ros2 launch Entrance/launch/sim/cost.launch.py model:=tiny rviz:=true
 # 输入范围：只取机身周围的局部体素盒，降低单次推理规模。
 input_scope: local_voxel_box
-cloud_topic: /faster_lio/cloud_registered  # Faster-LIO 配准后的世界系点云
-odom_topic: /faster_lio/Odometry           # Faster-LIO 里程计
-body_frame: body                           # 机体坐标系
+cloud_topic: /faster_lio/cloud_registered  # 保留 LIO 单帧去畸变结果，逐帧按真值重新注册
+registration_mode: gazebo_truth           # 仿真优先 state_from_gazebo 的绝对位姿
+odom_topic: /Odometry_gazebo               # 局部盒子跟随 world -> base 真值
+body_frame: base
+lio_odom_topic: /faster_lio/Odometry       # 安装外参已修正的 camera_init -> body
+lio_body_frame: body
+registration_wait_s: 0.3                  # 等待同时间戳位姿的最大 wall 时间
+registration_max_gap_s: 0.2               # 位姿插值允许的最大采样间隔
 box_size_m: [6.0, 6.0, 5.0]                # 局部盒子尺寸：长、宽、高（米）
 box_shift_m: 0.2                           # 盒子相对机身的平移（米）
 max_pose_age_s: 0.5                        # 位姿过期阈值（秒）
@@ -25,14 +30,15 @@ condition: [0.5, 0.4, 0.2, 0.0]            # 四档代价条件输入，顺序�
 display_voxel_m: 0.1
 display_max_points: 30000
 display_hz: 1.0
-# KNN 离群点过滤：conservative 比标准方法保留更多边界点，适合狭窄楼梯。
+# KNN 离群点过滤，实现在 utils/Filter/knn.py；同时满足统计离群和半径邻域稀疏时删除。
 knn_filter:
   enabled: true
+  backend: cuda                # cuda: 常驻 cost worker，cpu: ROS 侧 KD-tree
   method: conservative
   k: 16                        # 邻居数
   alpha: 2.0                   # 距离阈值系数
   radius_m: 0.15               # 搜索半径（米）
-  min_other_neighbors: 3       # 判定为内点所需的最少异类邻居
+  min_other_neighbors: 3       # 半径内除自身以外的最少邻居数
   workers: 4                   # 并行线程数
   removed_display_max_points: 2000
 # 推理进程：使用独立 conda 环境中的 Python，避免与 ROS Python 依赖冲突。

@@ -1,12 +1,14 @@
 """Persistent PTv3 inference with context-level scalar prediction caches."""
 from copy import deepcopy
 import hashlib
+import json
 from pathlib import Path
 import time
 import numpy as np
 from common.mapping.core import block_name, partition
 from common.mapping.core import Snapshot
 from Simulator.unitree_gazebo.scripts.frame_config import rotation_matrix
+from utils.Traversability.data.encoding_frame import PREPROCESSING, block_frame
 
 
 class BlockCostPredictor:
@@ -18,6 +20,7 @@ class BlockCostPredictor:
 
         self.torch = torch
         self.device = device
+        self.encoder_preprocessing = PREPROCESSING
         checkpoint = Path(checkpoint).resolve()
         # Read once: a concurrently updated training file cannot change this session.
         with checkpoint.open('rb') as stream:
@@ -50,7 +53,8 @@ class BlockCostPredictor:
                              architecture=state['architecture'], encoder=self.config['encoder'],
                              condition=list(condition), core_size_m=list(size), context_m=context,
                              inference=dict(encoder_precision=self.encoder.precision, device=str(device)),
-                             preprocessing='existing world-voxel first representative + PTv3 prepare + nearest representative',
+                             encoder_preprocessing=self.encoder_preprocessing,
+                             preprocessing='world-voxel first representative + checkpoint metric coordinates + world-aligned integer grid + nearest representative',
                              config=self.config)
         del state
 
@@ -113,7 +117,11 @@ class BlockCostPredictor:
                                         (points < upper + self.context)).all(1)).flatten()
                 context_points = points[indices]
                 content = context_points.cpu().numpy()
-                signature = hashlib.blake2b(content.tobytes(), digest_size=20).hexdigest()
+                frame = block_frame(key, self.size, self.context, self.config['encoder'], self.encoder.cfg.strides)
+                identity = dict(encoder_preprocessing=self.encoder_preprocessing, frame=frame,
+                                model_sha256=self.metadata['sha256'])
+                signature = hashlib.blake2b(content.tobytes() + json.dumps(identity, sort_keys=True).encode(),
+                                            digest_size=20).hexdigest()
                 selected = source[torch.as_tensor(rows, device=self.device)]
                 local = torch.searchsorted(indices, selected)
                 if not bool((local < len(indices)).all()) or not torch.equal(indices[local], selected):
@@ -122,10 +130,13 @@ class BlockCostPredictor:
                 cached = self.cache.get(key)
                 if (force_full or cached is None or cached[0] != signature
                         or (return_features and cached[2] is None)):
+                    reused = False
                     tick = self._clock()
+                    diagnostics = {}
                     # Cache every context representative, including ones first queried in later scans.
                     features, back, _ = encode_context(self.encoder, context_points,
-                        torch.arange(len(indices), device=self.device), self.config)
+                        torch.arange(len(indices), device=self.device), self.config,
+                        preprocessing=frame, diagnostics=diagnostics)
                     encoding_s += self._clock() - tick
                     tick = self._clock()
                     batch = torch.zeros(len(features), device=self.device, dtype=torch.long)
@@ -137,13 +148,15 @@ class BlockCostPredictor:
                         context_features = None
                     costs = values[back.long(), 0].cpu().numpy()
                     head_s += self._clock() - tick
-                    self.cache[key] = (signature, costs, context_features)
+                    self.cache[key] = (signature, costs, context_features, diagnostics)
                     calls += 1
                     self.encoder_calls += 1
                 else:
+                    reused = True
                     hits += 1
                     costs = cached[1]
                     context_features = cached[2]
+                    diagnostics = dict(cached[3], preprocessing_s=0.)
                 tick = self._clock()
                 matched = local.cpu().numpy()
                 prediction[rows] = costs[matched]
@@ -151,6 +164,7 @@ class BlockCostPredictor:
                     planning[rows] = context_features[matched]
                 mapping_s += self._clock() - tick
                 blocks.append(dict(id=block_name(key), signature=signature, points=len(rows),
+                                   encoding_frame=identity, cache_hit=reused, **diagnostics,
                                    context_representatives=len(indices)))
             if not np.isfinite(prediction).all():
                 raise ValueError('Nonfinite network prediction')
@@ -158,6 +172,7 @@ class BlockCostPredictor:
             query_range=None if query_indices is not None else [first_row, last_row],
             geometry_points=len(points), blocks=blocks,
             encoder_calls=calls, encoder_calls_total=self.encoder_calls, cache_hits=hits,
+            encoder_preprocessing=self.encoder_preprocessing,
             timing=dict(voxel_s=voxel_s, correspondence_s=correspondence_s, grouping_s=grouping_s,
                         encoding_s=encoding_s, head_s=head_s, stitching_s=mapping_s,
                         total_s=self._clock() - started))
@@ -204,8 +219,14 @@ def final_prediction(worker, future, ready, previous, snapshot):
 
 
 def predict_filtered(worker,filter_,snapshot):
+    if filter_.enabled and filter_.backend == 'cuda':
+        return worker.predict(snapshot, filter_context=True)
     prepared=filter_.apply(snapshot)
     if len(prepared.coord):return worker.predict(prepared)
+    return empty_filtered_prediction(prepared)
+
+
+def empty_filtered_prediction(prepared):
     # A completely removed ROI is an empty result, never a stale previous cost.
     timing={k:0. for k in ['voxel_s','correspondence_s','grouping_s','encoding_s','head_s','stitching_s','total_s']}
     report=dict(state='complete',points=0,context_points=len(prepared.context_coord),encoder_calls=0,

@@ -137,7 +137,7 @@ def render_pointcloud(folder, mesh, points, scene, spacing):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scene", type=Path,
-                        default=ROOT / "datasets/wfc_capability_dr_v2/scene_20261109")
+                        default=ROOT / "datasets/simulation/terrain_gentle_20261124/scene")
     parser.add_argument("--spacing", type=float, default=.03, help="Surface row/segment spacing in metres.")
     args = parser.parse_args()
     folder = args.scene.resolve()

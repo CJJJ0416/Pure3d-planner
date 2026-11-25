@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# 整体方案：按就绪状态依次打开 Gazebo、键盘、LIO、cost 四个独立终端。
+# 整体方案：按就绪状态依次打开 Gazebo、键盘、LIO、cost、全局 VST 的独立终端。
 # Usage（工作区根目录）：
-#   ./Entrance/shell/total_terminal.sh --scene building
-#   ./Entrance/shell/total_terminal.sh --scene terrain-prepared --model tiny
+#   ./Entrance/shell/total_terminal.sh --scene terrain-gentle
+#   ./Entrance/shell/total_terminal.sh --scene terrain-gentle --model tiny
+#   ./Entrance/shell/total_terminal.sh --planner costnav-mppi --flight-type 4
 #   ./Entrance/shell/total_terminal.sh --dry-run
 #   ./Entrance/shell/total_terminal.sh --help
 # 默认场景：Entrance/config/startup.yaml；场景参数：Entrance/config/scenes/<场景>.yaml。
@@ -22,7 +23,7 @@ for terminal_arg in "$@"; do
 done
 # 正式启动前加载本工作区仿真 overlay；环境库会清理其它工程的路径残留。
 source "$terminal_root/Entrance/shell/_internal/sim_env.bash"
-# 四个终端必须共享同一 ROS 域并限制在本机，否则 Gazebo/LIO/cost 会互相看不到。
+# 各终端必须共享同一 ROS 域并限制在本机，否则 Gazebo/LIO/cost 会互相看不到。
 export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-0}"
 export ROS_LOCALHOST_ONLY="${ROS_LOCALHOST_ONLY:-1}"
 export PYTHONPATH="$terminal_root:${PYTHONPATH:-}"

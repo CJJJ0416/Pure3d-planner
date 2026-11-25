@@ -1,9 +1,10 @@
 # 整体启动的默认场景；临时切换使用 scene:=名称 或总方案的 --scene 名称。
-default_scene: building
+default_scene: terrain-gentle
+ros_domain_id: 197
 # 仿真公共默认值；每个场景可在自己的 YAML 中覆盖，命令行优先级最高。
 launch_arguments:
   gui: 'true'        # 是否启动 Gazebo 图形客户端（false 时仅运行服务器）
   rviz: 'true'       # 是否启动所选规划器的 RViz 布局
-  planner: scan      # 局部规划器：scan、ego 或 None（仅仿真，不发布速度）
-  flight_type: '1'   # SCAN 模式：1 人工目标、2 预设航点、3 参考路径、4 cost 引导
+  planner: costnav-mppi  # 日常默认 MPPI，SCAN 可显式选择
+  flight_type: '4'   # 1 人工 SCAN、2 预设航点、3 参考路径、4 cost 引导，planner 选择 scan 或 costnav-mppi
   device: cpu        # RL 策略推理设备：cpu 或 cuda

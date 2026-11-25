@@ -13,7 +13,7 @@ def library():
     global _library
     with _lock:
         if _library is None:
-            from planner.light_planner.native import compile_cached
+            from common.native.build import compile_cached
             path,_,_=compile_cached((NATIVE_DIR / 'fast_arrays.cpp'),
                 ROOT/'.cache/native/array_requests','libentry_arrays')
             lib=ctypes.CDLL(str(path))

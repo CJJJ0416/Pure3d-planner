@@ -7,6 +7,7 @@ dependencies:
   - pip:
       - --extra-index-url https://download.pytorch.org/whl/cu128
       - torch==2.10.0+cu128
+      - cupy-cuda12x==13.6.0
       - numpy==1.26.4
       - huggingface_hub==2.4.0
       - socksio==1.0.0

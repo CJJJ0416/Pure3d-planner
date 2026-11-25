@@ -181,7 +181,9 @@ def save_checkpoint(path, payload):
 def main():
     """训练主循环：恢复或初始化模型，逐 epoch 训练、验证并保存断点。"""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", type=Path, default=ROOT / "utils/Traversability/training/configs/train_local.json")
+    parser.add_argument(
+        "--config", type=Path, default=ROOT / "utils/Traversability/training/configs/train_local.json"
+    )
     weights = parser.add_mutually_exclusive_group()
     weights.add_argument("--resume", type=Path, help="从已有 checkpoint 继续训练")
     weights.add_argument(
@@ -192,6 +194,7 @@ def main():
     parser.add_argument("--epochs", type=int, help="总训练轮数；续训延长时同步延长余弦学习率周期")
     parser.add_argument("--stop-after-epoch", type=int, help="仅限制本次执行轮次，不改变总学习率调度周期")
     args = parser.parse_args()
+    # ---- 读取配置与 checkpoint ----
     # resume 时沿用 checkpoint 内的配置，避免训练参数前后不一致
     checkpoint = torch.load(args.resume, map_location="cpu", weights_only=False) if args.resume else None
     config = checkpoint["config"] if checkpoint else read_json(args.config)
@@ -204,6 +207,7 @@ def main():
         config["device"] = args.device
     if args.initialize:
         config["initialization_checkpoint"] = str(args.initialize.resolve())
+    # ---- 全局随机种子与设备 ----
     # 固定线程数与各框架随机种子，保证可复现
     torch.set_num_threads(config["cpu_threads"])
     random.seed(config["seed"])
@@ -213,6 +217,7 @@ def main():
     data = workspace_path(config["data"])
     output = workspace_path(config["output"])
     output.mkdir(parents=True, exist_ok=True)
+    # ---- 数据集与 DataLoader ----
     # 训练集启用随机旋转增强；验证集保持确定性
     training = PointBlocks(data, "train", config["model"], config["seed"], augment=True)
     # 消融实验可复用同一数据根目录，只选择对应的训练建筑。
@@ -231,6 +236,7 @@ def main():
     )
     train_loader = make_loader(training, config, device, sampler)
     val_loader = make_loader(validation, config, device)
+    # ---- 模型、优化器与 AMP ----
     # 从头训练时加载预训练编码器；resume 时由 checkpoint 覆盖全部权重
     model = ConditionedCost(
         config["model"], training.condition_scale, pretrained=checkpoint is None and args.initialize is None
@@ -270,6 +276,7 @@ def main():
     # epoch_totals 依次累计：加权损失、有效标签数、块数
     epoch_totals = torch.zeros(3, device=device, dtype=torch.float64)
     epoch_elapsed = 0.0
+    # ---- 恢复训练状态与学习率重定位 ----
     if checkpoint:
         # 恢复模型、优化器、调度器、AMP 状态与 epoch 内进度
         model.load_state_dict(checkpoint["model"])
@@ -343,6 +350,7 @@ def main():
             cuda_rng=torch.cuda.get_rng_state_all() if device.type == "cuda" else [],
         )
 
+    # ---- epoch 训练主循环 ----
     try:
         stop_epoch = args.stop_after_epoch or config["epochs"]
         for epoch in range(start_epoch, min(config["epochs"], stop_epoch)):
@@ -360,6 +368,7 @@ def main():
                 torch.cuda.synchronize(device)
                 torch.cuda.reset_peak_memory_stats(device)
             started = time.perf_counter()
+            # 1) 逐 batch 前向/反向并累计 epoch 统计
             for batch_index, batch in enumerate(train_loader):
                 # 断点续训时跳过当前 epoch 已处理过的 batch
                 if batch_index < next_batch:
@@ -398,6 +407,7 @@ def main():
             wall = epoch_elapsed + time.perf_counter() - started
             totals = epoch_totals.cpu().tolist()
             metric, improved = None, False
+            # 2) epoch 末验证与 checkpoint 选优
             if (epoch + 1) % config.get("evaluation_every_epochs", 1) == 0 or epoch + 1 == config["epochs"]:
                 metric = evaluate(model, val_loader, device, config["amp"], metadata["cost_scale"])
                 score = metric[config.get("checkpoint_metric", "cost_mae")]
@@ -430,6 +440,7 @@ def main():
             next_batch, epoch_elapsed = 0, 0.0
             resume_epoch = epoch + 1
             started = time.perf_counter()
+            # 3) 保存 last/best 断点与历史
             # 新 epoch 起点保存 last.pt；验证指标提升时另存 best.pt
             state = payload(epoch + 1, 0, epoch_totals, 0.0)
             save_checkpoint(output / "last.pt", state)

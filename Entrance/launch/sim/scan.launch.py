@@ -32,7 +32,9 @@ def setup(context):
     use_sim_time = context.launch_configurations['use_sim_time'].lower() == 'true'
     mode = int(context.launch_configurations['flight_type'])
     backend = context.launch_configurations['cost_planner_backend']
+    perception_only = context.launch_configurations['perception_only'].lower() == 'true'
     direct_spline = mode == 4 and backend == 'light'
+    rolling = mode == 4 and backend == 'light_scan'
     # 模式 4 的 A* 代价上限必须位于 (0, 1]，否则规划器无法给出有效参考。
     cost_limit = float(context.launch_configurations['cost_astar_limit'])
     if not math.isfinite(cost_limit) or not 0 < cost_limit <= 1:
@@ -73,6 +75,11 @@ def setup(context):
                  'grid_map/occupancy', 'grid_map/occupancy_inflate', 'grid_map/sliding_map_bbox',
                  'grid_map/unknown', 'grid_map/depth_cloud', 'grid_map/sensor_pose_extrinsic'):
         internal.append((name, '/scan/' + name))
+    if perception_only:
+        navigation = {'move_base_simple/goal', 'initial_path', 'fallback_goal', 'planning/bspline',
+                      'planning/scheduled_spline', 'goal_point', 'global_list', 'init_list', 'optimal_list', 'a_star_list'}
+        internal = [(name, '/scan/perception_only/' + name if name in navigation else topic)
+                    for name, topic in internal]
     map_parameters = {}
     tracking_parameters = {}
     # 直接样条跟踪需要把 grid_map 与跟踪器参数展开成节点参数；其它后端由 closed_loop_controller 自行读取。
@@ -91,7 +98,7 @@ def setup(context):
         Node(package='scan_planner', executable='scan_workspace_bridge', name='scan_workspace_bridge',
              output='screen', parameters=parameters + [{'use_sim_time': use_sim_time, 'manual_markers': manual_markers,
                                                        'path_sample_distance': path_spacing,
-                                                       'bridge_reference_path': not direct_spline,
+                                                       'bridge_reference_path': not direct_spline and not perception_only,
                                                        'commit_goal_on_release': mode == 4}],
              remappings=[('input_odom', topics['odom']), ('input_cloud', topics['cloud']),
                          ('input_path', topics['path']),
@@ -99,14 +106,16 @@ def setup(context):
                          ('cloud', '/scan/cloud'), ('goal', '/scan/goal'), ('initial_path', '/scan/initial_path')]),
         Node(package='scan_planner', executable='scan_planner_node', name='scan_planner_node',
              output='screen', parameters=parameters + [{'use_sim_time': use_sim_time, 'fsm.navi_mode': mode,
-                 'interface.rolling_reference':mode==4 and backend=='light_scan',
+                 'interface.rolling_reference':rolling,
                  'interface.allow_goal_fallback': mode != 4 and context.launch_configurations['goal_fallback'] == 'true'}],
              remappings=internal),
         Node(package='scan_planner', executable=trajectory_server, name=trajectory_server,
              output='screen', parameters=parameters + [map_parameters, tracking_parameters, {'use_sim_time': use_sim_time,
-                 'adaptive_reference_speed': mode==4 and backend=='light_scan'}],
+                 'adaptive_reference_speed': rolling}],
              remappings=internal + [('cmd_vel', topics['cmd_vel'])]),
     ]
+    if perception_only:
+        return scan_nodes[:2]
     # 模式 4 额外启动 A* 跟踪：先确认工作区包含对应 Python 入口，再选择后端。
     if mode == 4:
         root = _runtime.ROOT
@@ -134,9 +143,10 @@ def setup(context):
                 values=yaml.safe_load(Path(path).read_text()) or {}
                 bridge_values=values.get('scan_workspace_bridge',{}).get('ros__parameters',{})
                 body_reference_height=bridge_values.get('path_body_height',body_reference_height)
+            path_backend = {'light_scan': 'light'}.get(backend, backend)
             planner_cmd=['common.planning.local_astar_follow','--no-goal-fallback',
                          '--bridge-body-height',str(body_reference_height),
-                         '--backend','light' if backend=='light_scan' else backend]
+                         '--backend',path_backend]
         # 跟踪进程作为独立模块运行；限制 BLAS 线程数，避免与 Gazebo/推理进程争抢 CPU。
         follow = ExecuteProcess(cmd=['/usr/bin/python3', '-m', *planner_cmd,
             '--output', output, '--cost-limit', str(cost_limit)], cwd=str(root), output='screen',
@@ -152,6 +162,7 @@ def generate_launch_description():
         DeclareLaunchArgument('use_sim_time', default_value='true', choices=['true', 'false']),
         DeclareLaunchArgument('flight_type', default_value='3', choices=['1', '2', '3', '4']),
         DeclareLaunchArgument('manual_markers', default_value='auto', choices=['auto', 'true', 'false']),
+        DeclareLaunchArgument('perception_only', default_value='false', choices=['true', 'false']),
         DeclareLaunchArgument('path_sample_distance', default_value='auto'),
         DeclareLaunchArgument('path_topic', default_value=''),
         DeclareLaunchArgument('params_file', default_value=''),

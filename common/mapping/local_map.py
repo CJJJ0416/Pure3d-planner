@@ -13,6 +13,8 @@ def load_local_config(path, model=None):
     import yaml
     cfg = yaml.safe_load(Path(path).read_text())
     cfg.setdefault('context_mode', 'stable_core')
+    # Old session files may carry removed preprocessing switches.
+    cfg.pop('encoder_preprocessing', None)
     if cfg['context_mode'] not in ('stable_core', 'roi_clipped'):
         raise ValueError('context_mode must be stable_core or roi_clipped')
     cfg['model'] = model or cfg['model']
@@ -21,6 +23,19 @@ def load_local_config(path, model=None):
         raise ValueError('Local cost expects gravity-aligned world <- camera_init')
     cfg.setdefault('odom_topic', '/faster_lio/Odometry')
     cfg.setdefault('body_frame', 'body')
+    cfg.setdefault('registration_mode', 'lio_static')
+    if cfg['registration_mode'] not in ('lio_static', 'gazebo_truth'):
+        raise ValueError('registration_mode must be lio_static or gazebo_truth')
+    if cfg['registration_mode'] == 'gazebo_truth':
+        if not cfg.get('use_sim_time') or cfg['odom_topic'] != '/Odometry_gazebo' or cfg['body_frame'] != 'base':
+            raise ValueError('gazebo_truth requires simulation world/base odometry')
+        cfg.setdefault('lio_odom_topic', '/faster_lio/Odometry')
+        cfg.setdefault('lio_body_frame', 'body')
+        cfg.setdefault('registration_wait_s', .3)
+        cfg.setdefault('registration_max_gap_s', .2)
+        for key in ('registration_wait_s', 'registration_max_gap_s'):
+            if not np.isfinite(cfg[key]) or cfg[key] <= 0:
+                raise ValueError(f'Invalid {key}')
     cfg.setdefault('box_size_m', [6., 6., 5.])
     cfg.setdefault('box_shift_m', .2)
     cfg.setdefault('max_pose_age_s', .5)
@@ -42,7 +57,7 @@ def load_local_config(path, model=None):
         raise ValueError('Invalid context width')
     for key in ('checkpoint', 'output_root'):
         cfg[key] = str((ROOT / cfg[key]).resolve())
-    from common.cost.knn import options_from_config
+    from utils.Filter.knn import options_from_config
     cfg.setdefault('knn_filter',{'enabled':False})
     options_from_config(cfg['knn_filter'])
     maximum=cfg['knn_filter'].get('removed_display_max_points',2000)
@@ -60,7 +75,7 @@ class LocalVoxelMap:
     geometric terrain filtering, or free-space filling is applied here.
     """
     def __init__(self, voxel_m=.05, max_voxels=500000):
-        from planner.light_planner.native import compile_cached
+        from common.native.build import compile_cached
         path, _, _ = compile_cached((NATIVE_DIR / 'local_voxels.cpp'),
             ROOT / '.cache/native/local_requests', 'libentry_local_voxels')
         self.lib = ctypes.CDLL(str(path)); lib = self.lib; ptr = ctypes.c_void_p

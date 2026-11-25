@@ -51,14 +51,14 @@ ros2 launch Entrance/launch/sim/faster_lio.launch.py
 
 ```bash
 cd /home/cjh/Pure3D_ws
-ros2 launch Entrance/launch/sim/whole_map.launch.py config:=Entrance/config/navigation.yaml mode:=cost
+ros2 launch Entrance/launch/offline/whole_map.launch.py config:=Entrance/config/navigation.yaml mode:=cost
 ```
 
 终端 5，人工目标、表面 A* 与唯一导航 RViz：
 
 ```bash
 cd /home/cjh/Pure3D_ws
-ros2 launch Entrance/launch/sim/navigation.launch.py rviz:=true
+ros2 launch Entrance/launch/offline/navigation.launch.py rviz:=true
 ```
 
 等待初始 cost 显示后，使用 RViz 顶部 `Interact` 拖动粉色 `GOAL` 的 XYZ 箭头，**松开鼠标才提交规划**。目标标记表示机身 XYZ（第 0 层约 z=0.4 m），无额外的 0.5 m 显示偏置；青色起点随当前 base 更新，不可拖动。也可向 `/entry/navigation/goal` 发布带有效 frame 的 PoseStamped，导航会经 TF 转到 world。
@@ -69,7 +69,7 @@ ros2 launch Entrance/launch/sim/navigation.launch.py rviz:=true
 
 默认 `planner_backend: surface`。C++ 一次扫描输入数组，聚合完整 cost 和原始点严格 cost < 0.5 的候选；使用 0.1×0.1×0.05 m 稀疏单元，沿竖直连续观测分组，跨度超过 0.1 m 就拆成多个单元，不删除该组。相邻 XY 柱先限制高度差不超过 `surface_slice_dh`（默认 0.5 m），再按 `(cost, 高度差)` 互选配对，同柱不连上下层；缺测柱和缺测对角断开。显式启用 GPMP 时，直接复用完整 cost 体素和 KD-tree，不再重读原始 PCD。优化后仅检查观测单元连接和连续 cost < 0.5，不做几何通行性检查。起终点优先在各自 XY 单元内按同一高度窗口和 `(cost, 高度差)` 匹配；雷达盲区无候选时，分别在原有 1 m/0.5 m 吸附半径内查找最近的有效单元，始终保留高度窗口，不再用无限制最近点跨层吸附：起点最大吸附 1 m，目标最大 0.5 m；超过限制、无路、cost 超限时保持停车。
 
-`ros2 launch Entrance/launch/sim/navigation.launch.py planner_backend:=dc rviz:=true` 可单次选择旧 DC 对照，几何参数仍仅在 DC 后端生效。`Surface A* cells - height` 显示可搜索单元，最多 20 万点；不默认绘制图边。完整原始 PCD、整图模型推理与保存、SCAN 原始雷达输入保持原流程。
+`ros2 launch Entrance/launch/offline/navigation.launch.py planner_backend:=dc rviz:=true` 可单次选择旧 DC 对照，几何参数仍仅在 DC 后端生效。`Surface A* cells - height` 显示可搜索单元，最多 20 万点；不默认绘制图边。完整原始 PCD、整图模型推理与保存、SCAN 原始雷达输入保持原流程。
 
 ## 等待、失败和保存
 

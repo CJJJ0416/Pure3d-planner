@@ -6,7 +6,6 @@ import json
 import math
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_CONFIG = ROOT / "utils/Traversability/configs/predict.json"
 CONDITION_NAMES = ("clearance_min", "slope_max", "step_max", "stand_ratio")
@@ -23,6 +22,7 @@ def validate(settings):
     settings = deepcopy(settings)
 
     def number(value, name, minimum=None, strict=False):
+        """把配置值解析为有限数值，否则抛出明确错误。"""
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
             raise ValueError(f"{name} must be a finite number")
         if minimum is not None and (value <= minimum if strict else value < minimum):
@@ -64,6 +64,7 @@ def validate(settings):
 
 
 def load_prediction_config(path=DEFAULT_CONFIG):
+    """读取并校验建筑推理配置（模型、条件、分块与设备）。"""
     return validate(json.loads(Path(path).read_text(encoding="utf-8")))
 
 
@@ -79,6 +80,7 @@ def apply_prediction_config(checkpoint_config, settings=None):
 
 
 def prediction_parameters(config, checkpoint, condition):
+    """把推理配置转换为模型构造所需的参数结构。"""
     return dict(
         checkpoint=str((ROOT / checkpoint).resolve()),
         condition=dict(zip(CONDITION_NAMES, condition)),

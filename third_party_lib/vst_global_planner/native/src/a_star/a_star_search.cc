@@ -1,6 +1,7 @@
 #include "a_star/a_star_search.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <iostream>
@@ -414,6 +415,34 @@ Eigen::MatrixXd Astar::GetResultMatrix() const {
     path_matrix(i, 2) = search_result_[i]->idx[2];
   }
   return path_matrix;
+}
+
+Eigen::MatrixXd Astar::ExportDirectedGraph() const {
+  std::vector<std::array<double, 7>> edges;
+  for (int l = 0; l < max_layers_; ++l) {
+    for (int row = 0; row < max_y_; ++row) {
+      for (int col = 0; col < max_x_; ++col) {
+        const Node& source = grid_map_[l][row][col];
+        if (!source.valid_ground || !std::isfinite(source.cost) ||
+            source.cost < 0 || source.cost > cost_threshold_) continue;
+        const int active = DecideLayer(&source);
+        for (const auto& delta : kNeighbors) {
+          const int r = row + delta[0], c = col + delta[1];
+          if (r < 0 || r >= max_y_ || c < 0 || c >= max_x_) continue;
+          const Node& target = grid_map_[active][r][c];
+          if (!target.valid_ground || !std::isfinite(target.cost) || target.cost < 0) continue;
+          if (target.cost > cost_threshold_ &&
+              (std::abs(target.ele) < .5 || std::abs(target.height-source.height) > .3)) continue;
+          const double weight = (target.idx-source.idx).cast<double>().norm()+step_cost_weight_*target.cost;
+          edges.push_back({double(l),double(row),double(col),double(active),double(r),double(c),weight});
+        }
+      }
+    }
+  }
+  Eigen::MatrixXd result(edges.size(), 7);
+  for (size_t i=0; i<edges.size(); ++i)
+    for (int j=0; j<7; ++j) result(i,j)=edges[i][j];
+  return result;
 }
 
 void Astar::ConvertClosedSetToMatrix(

@@ -4,7 +4,7 @@ Pure3D 主仓库管理网络框架、数据生成、教师监督、点云 I/O、
 
 实验目录 `experiments/` 和一次性测试/验证脚本不随源码发布。原先位于实验目录、被正式训练调用的条件采样与指标函数已移入 `utils/Traversability/data`、`utils/Traversability/training`。Recon 模块已从当前源码移除。
 
-Gazebo 与 SCAN 使用 `Simulator/unitree_gazebo`、`Simulator/quadruped_ros2_control` 和 `Simulator/SCAN-Planner` 中的普通源码。SCAN 保留上游 LICENSE、NOTICE 和来源说明，不作为嵌套 Gitlink 提交。仿真运行所需的控制策略和传感器资产保留，训练得到的 utils/Filter/Cost checkpoint 仍需单独准备。
+Gazebo 与 SCAN 使用 `Simulator/unitree_gazebo`、`Simulator/quadruped_ros2_control` 和 `Simulator/SCAN-Planner` 中的普通源码。SCAN 保留上游 LICENSE、NOTICE 和来源说明，不作为嵌套 Gitlink 提交。仿真运行所需的控制策略和传感器资产保留，训练得到的 Cost checkpoint 仍需单独准备。
 
 ## PTv3 / Utonia Tiny
 
@@ -14,7 +14,7 @@ Gazebo 与 SCAN 使用 `Simulator/unitree_gazebo`、`Simulator/quadruped_ros2_co
 git submodule update --init --recursive utils/PointTransformerV3
 ```
 
-模型环境使用 environment-ptv3.yml，其中可编辑安装该子模块。Filter 当前参考为 relative 模式，无六维 KNN／体素统计，权重身份由 utils/Filter/configs/baseline.json 记录。checkpoint 必须单独准备，baseline.json 中路径为工作区相对路径，不代表权重随 Git 分发。
+模型环境使用 environment-ptv3.yml，其中可编辑安装该子模块。当前 Filter 为 `utils/Filter/knn.py` 中的几何过滤，使用 NumPy 与 SciPy；代价模型由 `utils/Traversability` 维护，checkpoint 必须单独准备。
 
 ## Terrain-generator
 

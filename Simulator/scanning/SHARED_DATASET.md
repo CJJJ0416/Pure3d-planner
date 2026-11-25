@@ -43,7 +43,7 @@ cd /home/cjh/Pure3D_ws
 
 ## Filter 数据与完整静态参考
 
-每条路径的 `mixed/rough.pcd` 只保存 XYZ。`attributes.npz` 保存逐点来源与 keep_target。Filter 使用已有 `arrays_000`、`windows_000_*` 和 `boxes.json` 接口，批次 `manifest.json` 可由 `utils.Filter.data.features.scene_records` 读取。
+每条路径的 `mixed/rough.pcd` 只保存 XYZ。`attributes.npz` 保存逐点来源与 keep_target。观测窗口继续使用已有 `arrays_000`、`windows_000_*` 和 `boxes.json` 格式，由 `Simulator.scanning.windows` 导出，静态参考窗口由 `Simulator.scanning.training_data` 管理。当前在线 Filter 只使用 XYZ 做 KNN 几何过滤。
 
 完整静态 Mesh 点用于数据质量、观测覆盖和可视化核对，不拼入模型输入。新导出使用 `reference_index.npy`、`reference_core.npy`、`reference_offsets.npy`，`training_pair.json` 记录原始观测与静态参考窗口。读取器也按旧数据自身元数据加载历史数组。
 

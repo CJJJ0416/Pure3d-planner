@@ -244,6 +244,65 @@ struct Data {
     return std::binary_search(begin, end, b);
   }
 
+  // Continue from the previous layer. A cheaper layer in the same column
+  // cannot replace it, and a neighboring column must share a real graph edge.
+  uint32_t continue_layer(uint32_t previous, int64_t x, int64_t y) const {
+    const Patch& source = patches[previous];
+    if (source.key.x == x && source.key.y == y) return previous;
+    const Column* column = find_column(x, y);
+    if (!column) return kNoPatch;
+    uint32_t best = kNoPatch;
+    double height_error = std::numeric_limits<double>::infinity();
+    for (const uint32_t id : column->patches) {
+      if (!is_connected(previous, id)) continue;
+      const double error = std::abs(patches[id].z - source.z);
+      if (error < height_error) {
+        best = id;
+        height_error = error;
+      }
+    }
+    return best;
+  }
+
+  uint32_t trace_segment(uint32_t previous, const double* start, const double* end,
+                         uint8_t& reason) const {
+    auto x = static_cast<int64_t>(std::floor(start[0] / xy_resolution));
+    auto y = static_cast<int64_t>(std::floor(start[1] / xy_resolution));
+    const auto end_x = static_cast<int64_t>(std::floor(end[0] / xy_resolution));
+    const auto end_y = static_cast<int64_t>(std::floor(end[1] / xy_resolution));
+    const double dx = end[0] - start[0], dy = end[1] - start[1];
+    while (x != end_x || y != end_y) {
+      const auto infinity = std::numeric_limits<double>::infinity();
+      const double tx = x == end_x ? infinity
+          : ((x + (dx > 0)) * xy_resolution - start[0]) / dx;
+      const double ty = y == end_y ? infinity
+          : ((y + (dy > 0)) * xy_resolution - start[1]) / dy;
+      if (tx <= ty + 1e-10) x += dx > 0 ? 1 : -1;
+      if (ty <= tx + 1e-10) y += dy > 0 ? 1 : -1;
+      const uint32_t next = continue_layer(previous, x, y);
+      if (next == kNoPatch) {
+        // Columns without low-cost patches may still contain higher-cost data
+        // at the expected elevation. Other floors do not establish coverage.
+        const VoxelKey key{x, y, std::numeric_limits<int64_t>::min()};
+        const auto first = std::lower_bound(voxels.begin(), voxels.end(), key,
+            [](const Voxel& voxel, const VoxelKey& candidate) {
+              return less_key(voxel.key, candidate);
+            });
+        const double z = patches[previous].z;
+        bool observed = false, eligible_height = false;
+        for (auto it = first; it != voxels.end() && it->key.x == x && it->key.y == y; ++it) {
+          if (it->all.min_z > z + slice_dh || it->all.max_z < z - slice_dh) continue;
+          observed = true;
+          eligible_height |= it->low_cost.count > 0;
+        }
+        reason = eligible_height ? 3 : (observed ? 2 : 1);
+        return kNoPatch;
+      }
+      previous = next;
+    }
+    return previous;
+  }
+
   uint32_t match_step(uint32_t previous, double x, double y, double z) const {
     if (step_edges.empty()) return kNoPatch;
     uint32_t best=kNoPatch;
@@ -474,7 +533,8 @@ void build_csr(Data& data) {
 }
 
 // 完整构建流程，并记录三个阶段的耗时。
-void build(Data& data, const float* xyz, const float* costs, uint64_t count) {
+void build(Data& data, const float* xyz, const float* costs, uint64_t count,
+           bool with_edges) {
   const Clock::time_point started = Clock::now();
   Clock::time_point tick = started;
 
@@ -491,8 +551,10 @@ void build(Data& data, const float* xyz, const float* costs, uint64_t count) {
   data.times[1] = elapsed_since(tick);
   tick = Clock::now();
 
-  build_edges(data);
-  build_csr(data);
+  if (with_edges) {
+    build_edges(data);
+    build_csr(data);
+  }
   data.times[2] = elapsed_since(tick);
 
   data.times[3] = elapsed_since(started);
@@ -508,8 +570,8 @@ const char* surface_error() { return error.c_str(); }
 // 由点云和 cost 构建稀疏支撑面图。
 // parameters 依次为：xy_resolution、z_resolution、cost_threshold、
 // max_patch_span、slice_dh。成功返回句柄，失败返回 nullptr。
-void* surface_build(const float* xyz, const float* cost, uint64_t count,
-                    const double* parameters) {
+static void* build_surface(const float* xyz, const float* cost, uint64_t count,
+                           const double* parameters, bool with_edges) {
   try {
     auto data = std::make_unique<Data>();
     data->xy_resolution = parameters[kParamXyResolution];
@@ -517,12 +579,22 @@ void* surface_build(const float* xyz, const float* cost, uint64_t count,
     data->cost_threshold = parameters[kParamCostThreshold];
     data->max_patch_span = parameters[kParamMaxPatchSpan];
     data->slice_dh = parameters[kParamSliceDh];
-    build(*data, xyz, cost, count);
+    build(*data, xyz, cost, count, with_edges);
     return data.release();
   } catch (const std::exception& exception) {
     error = exception.what();
     return nullptr;
   }
+}
+
+void* surface_build(const float* xyz, const float* cost, uint64_t count,
+                    const double* parameters) {
+  return build_surface(xyz, cost, count, parameters, true);
+}
+
+void* surface_build_layers(const float* xyz, const float* cost, uint64_t count,
+                           const double* parameters) {
+  return build_surface(xyz, cost, count, parameters, false);
 }
 
 void surface_free(void* handle) { delete static_cast<Data*>(handle); }
@@ -568,6 +640,87 @@ void surface_copy_patches(void* handle, double* out) {
                               patch.sum.min_z, patch.sum.max_z,
                               static_cast<double>(patch.sum.count)};
     std::copy(values, values + 9, out + 9 * i);
+  }
+}
+
+// Follow observed height layers along a batch of densely sampled XY trajectories.
+// No graph is constructed or queried. A missing sample terminates the trajectory.
+void surface_trace_layers(void* handle, const double* xy, uint64_t batch,
+                          uint64_t samples, double start_z, double start_limit,
+                          uint32_t* layers, uint64_t* lengths, uint8_t* reasons) {
+  const Data& data = *static_cast<const Data*>(handle);
+  const auto nearest = [&data](int64_t x, int64_t y, double z, double limit) {
+    const Column* column = data.find_column(x, y);
+    uint32_t best = kNoPatch;
+    double error = limit + kHeightEpsilon;
+    if (column) {
+      for (uint32_t id : column->patches) {
+        const Patch& candidate = data.patches[id];
+        const double dz = std::abs(candidate.z - z);
+        if (dz < error || (best != kNoPatch && dz == error &&
+                            candidate.cost < data.patches[best].cost)) {
+          best = id;
+          error = dz;
+        }
+      }
+    }
+    return best;
+  };
+
+  for (uint64_t i = 0; i < batch; ++i) {
+    const double* path = xy + 2 * i * samples;
+    uint32_t* row = layers + i * samples;
+    std::fill(row, row + samples, kNoPatch);
+    lengths[i] = 0;
+    reasons[i] = 0;
+    uint32_t previous = kNoPatch;
+    for (uint64_t j = 0; j < samples; ++j) {
+      const auto x = static_cast<int64_t>(std::floor(path[2*j] / data.xy_resolution));
+      const auto y = static_cast<int64_t>(std::floor(path[2*j + 1] / data.xy_resolution));
+      if (j == 0) {
+        previous = nearest(x, y, start_z, start_limit);
+        if (previous == kNoPatch) {
+          reasons[i] = 1;
+          break;
+        }
+      } else {
+        const Patch& from = data.patches[previous];
+        const int64_t dx = x - from.key.x;
+        const int64_t dy = y - from.key.y;
+        if (dx || dy) {
+          const uint32_t next = nearest(x, y, from.z, data.slice_dh);
+          if (next == kNoPatch || std::abs(dx) > 1 || std::abs(dy) > 1) {
+            reasons[i] = 2;
+            break;
+          }
+          const double next_z = data.patches[next].z;
+          const double height_change = std::abs(next_z - from.z);
+          if (height_change > data.z_resolution) {
+            // A separate surface already above or below the previous cell
+            // cannot substitute for the layer that disappeared at this cell.
+            const uint32_t overlap = nearest(from.key.x, from.key.y, next_z,
+                                             std::min(data.z_resolution, .5 * height_change));
+            if (overlap != kNoPatch && overlap != previous) {
+              reasons[i] = 4;
+              break;
+            }
+          }
+          if (dx && dy) {
+            const uint32_t side_x = nearest(x, from.key.y, from.z, data.slice_dh);
+            const uint32_t side_y = nearest(from.key.x, y, from.z, data.slice_dh);
+            if (side_x == kNoPatch || side_y == kNoPatch ||
+                std::abs(data.patches[side_x].z - next_z) > data.slice_dh + kHeightEpsilon ||
+                std::abs(data.patches[side_y].z - next_z) > data.slice_dh + kHeightEpsilon) {
+              reasons[i] = 3;
+              break;
+            }
+          }
+          previous = next;
+        }
+      }
+      row[j] = previous;
+      lengths[i] = j + 1;
+    }
   }
 }
 
@@ -630,6 +783,38 @@ int64_t surface_match_layer(void* handle, double x, double y,
   const uint32_t id =
       data.match_best_layer(data.find_column(cell_x, cell_y), target_height);
   return id == kNoPatch ? -1 : static_cast<int64_t>(id);
+}
+
+// Batches of densely sampled XYZ. NaN Z means to propagate support height.
+// An explicit Z is used to verify a retained reference on a newer map.
+void surface_trace_rollouts(void* handle, const double* xyz, uint64_t batch,
+                            uint64_t samples, uint32_t start_id, uint32_t* nodes,
+                            uint8_t* stopped) {
+  const Data& data = *static_cast<const Data*>(handle);
+  for (uint64_t i = 0; i < batch; ++i) {
+    const double* path = xyz + 3 * i * samples;
+    uint32_t* row = nodes + i * samples;
+    std::fill(row, row + samples, kNoPatch);
+    stopped[i] = 0;
+    const Patch& anchor = data.patches[start_id];
+    if (std::floor(path[0] / data.xy_resolution) != anchor.key.x ||
+        std::floor(path[1] / data.xy_resolution) != anchor.key.y) {
+      stopped[i] = 3;
+      continue;
+    }
+    row[0] = start_id;
+    for (uint64_t j = 1; j < samples; ++j) {
+      const double* point = path + 3*j;
+      const uint32_t next = data.trace_segment(row[j - 1], point - 3, point, stopped[i]);
+      if (next == kNoPatch) break;
+      if (std::isfinite(point[2]) &&
+          std::abs(data.patches[next].z - point[2]) > data.slice_dh + kHeightEpsilon) {
+        stopped[i] = 3;
+        break;
+      }
+      row[j] = next;
+    }
+  }
 }
 
 // 沿轨迹采样检查支撑面几何：

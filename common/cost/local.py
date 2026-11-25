@@ -1,4 +1,4 @@
-"""Incremental box-local LIO voxels -> asynchronous timer cost. Independent of navigation."""
+"""Registered observations -> bounded voxel context -> asynchronous cost."""
 from common.paths import CONFIG_DIR
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -29,11 +29,12 @@ from common.cost.client import WorkerClient
 from common.io import atomic_json, atomic_npy
 from common.visualization.display import DisplayPublisher
 from common.mapping.local_map import LatestOnlyTimer, ContextVoxelMap, LocalLatency, load_local_config
-from common.cost.knn import LocalKNNFilter, FilteredSnapshot
+from utils.Filter.knn import LocalKNNFilter, FilteredSnapshot
 from common.cost.predict import predict_filtered
 from common.io import cloud_xyz, seconds, transform_value
 from common.io import pose_value
 from common.mapping.box import LioBox, box_marker
+from common.mapping.registration import PoseHistory, world_from_registered
 from common.io import cloud_message
 
 
@@ -48,7 +49,14 @@ class LocalCostNode(Node):
                                    cfg['context_m'], cfg['context_mode'])
         self.schedule = LatestOnlyTimer(cfg['period_s'])
         self.latency = LocalLatency()
-        self.buffer = Buffer(); self.listener = TransformListener(self.buffer, self)
+        self.truth_registration = cfg['registration_mode'] == 'gazebo_truth'
+        self.buffer = Buffer()
+        self.listener = None if self.truth_registration else TransformListener(self.buffer, self)
+        gap = cfg.get('registration_max_gap_s', .2)
+        self.truth_history, self.lio_history = PoseHistory(max_gap=gap), PoseHistory(max_gap=gap)
+        self.pending_clouds = deque()
+        self.registration_dropped = self.registration_lio_dropped = 0
+        self.last_registration = None
         self.anchor = None; self.ready = mode == 'cloud'
         self.worker = None; self.future = None; self.job = None
         self.knn = LocalKNNFilter(cfg.get('knn_filter'))
@@ -57,13 +65,13 @@ class LocalCostNode(Node):
         self.input_wall = self.pose_wall = self.pose_stamp = None
         self.cloud_received_wall = None
         self.pose_received = self.pose_accepted = self.pose_dropped = 0
-        self.lio_box = LioBox(cfg['box_size_m'], cfg['voxel_m'], cfg['box_shift_m'])
+        self.box = LioBox(cfg['box_size_m'], cfg['voxel_m'], cfg['box_shift_m'])
         self.last_box_publish_wall = self.last_cost_publish_wall = 0.
         self.cache_refreshes = 0
         self.last_result = None; self.result_started_wall = None
         self.last_error = None; self.invalidated = False
         self.ingest_s = 0.; self.last_status_wall = 0.
-        self.jobs = 0; self.busy_ticks = 0
+        self.jobs = 0
         self.phase_samples = deque(maxlen=4096); self.ingest_samples = deque(maxlen=4096)
         self.maintenance_samples = deque(maxlen=4096)
         durable = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
@@ -78,30 +86,41 @@ class LocalCostNode(Node):
             cfg['display_hz'], self.directory/'display.json', '/entry/local/rviz')
         self.cloud_sub = self.create_subscription(PointCloud2, cfg['cloud_topic'], self.cloud, sensor)
         self.odom_sub = self.create_subscription(Odometry, cfg['odom_topic'], self.odometry, sensor)
+        self.lio_odom_sub = (self.create_subscription(Odometry, cfg['lio_odom_topic'],
+            self.registration_odometry, sensor) if self.truth_registration else None)
+        if self.truth_registration:
+            atomic_json(self.directory/'frames.json', dict(frame=cfg['frame'], source=cfg['source_frame'],
+                registration_mode=cfg['registration_mode'], transform_time='per_scan',
+                pose_topic=cfg['odom_topic'], lio_pose_topic=cfg['lio_odom_topic']))
         self.steady = Clock(clock_type=ClockType.STEADY_TIME)
         self.poll_timer = self.create_timer(.02, self.poll, clock=self.steady)
         if mode == 'cost':
             self.worker = WorkerClient(cfg, config_path, self.directory)
             self.future = self.pool.submit(self.worker.initialize)
-        self.get_logger().info(f'Local {mode}: LIO-owned {cfg["box_size_m"]} m box; output {self.directory}')
+        self.get_logger().info(f'Local {mode}: {cfg["registration_mode"]} {cfg["box_size_m"]} m box; output {self.directory}')
 
     def odometry(self, message):
         self.pose_received += 1
         try:
-            if message.header.frame_id != self.cfg['source_frame'] or message.child_frame_id != self.cfg['body_frame']:
-                raise ValueError('Unexpected LIO odometry frames')
+            frames = (self.cfg['frame'] if self.truth_registration else self.cfg['source_frame']), self.cfg['body_frame']
+            if (message.header.frame_id, message.child_frame_id) != frames:
+                raise ValueError('Unexpected configured odometry frames')
             stamp = seconds(message.header.stamp)
             age = self.get_clock().now().nanoseconds * 1e-9 - stamp
             if not np.isfinite(stamp) or age < -.1 or age > self.cfg['max_pose_age_s']:
-                raise ValueError('LIO odometry timestamp is stale or ahead of the clock')
+                raise ValueError('Odometry timestamp is stale or ahead of the clock')
             if self.pose_stamp is not None and stamp <= self.pose_stamp:
                 return
-            position, _ = pose_value(message.pose.pose)
-            translation, quaternion = transform_value(self.buffer.lookup_transform(
-                self.cfg['frame'], message.header.frame_id, Time.from_msg(message.header.stamp)))
-            center = rotation_matrix(quaternion) @ position + translation
-            if self.lio_box.update(center):
-                self.map.set_bounds(self.lio_box.lower, self.lio_box.upper)
+            position, orientation = pose_value(message.pose.pose)
+            if self.truth_registration:
+                self.truth_history.add(stamp, position, orientation)
+                center = position
+            else:
+                translation, quaternion = transform_value(self.buffer.lookup_transform(
+                    self.cfg['frame'], message.header.frame_id, Time.from_msg(message.header.stamp)))
+                center = rotation_matrix(quaternion) @ position + translation
+            if self.box.update(center):
+                self.map.set_bounds(self.box.lower, self.box.upper)
             self.pose_stamp, self.pose_wall = stamp, time.perf_counter()
             self.pose_accepted += 1
         except (ValueError, TransformException):
@@ -110,9 +129,69 @@ class LocalCostNode(Node):
     def pose_fresh(self, now):
         return self.pose_wall is not None and now-self.pose_wall <= self.cfg['max_pose_age_s']
 
+    def registration_odometry(self, message):
+        if (message.header.frame_id, message.child_frame_id) != (self.cfg['source_frame'], self.cfg['lio_body_frame']):
+            self.registration_lio_dropped += 1
+            return
+        try:
+            self.lio_history.add(seconds(message.header.stamp), *pose_value(message.pose.pose))
+        except ValueError:
+            self.registration_lio_dropped += 1
+
     def cloud(self, message):
-        started = time.perf_counter(); self.received += 1
-        self.cloud_received_wall = started
+        self.received += 1
+        self.cloud_received_wall = time.perf_counter()
+        if self.truth_registration:
+            if message.header.frame_id != self.cfg['source_frame']:
+                self.tf_dropped += 1
+                return
+            if len(self.pending_clouds) >= 8:
+                self.pending_clouds.popleft()
+                self.registration_dropped += 1
+            self.pending_clouds.append((message, self.cloud_received_wall))
+        else:
+            self.ingest_cloud(message, self.cloud_received_wall)
+
+    def register_pending(self, now):
+        while self.pending_clouds:
+            message, received = self.pending_clouds[0]
+            if now-received > self.cfg['registration_wait_s']:
+                self.pending_clouds.popleft()
+                self.registration_dropped += 1
+                continue
+            stamp = seconds(message.header.stamp)
+            lio = self.lio_history.at(stamp)
+            truth = self.truth_history.at(stamp)
+            if lio is None or truth is None:
+                break
+            self.pending_clouds.popleft()
+            rotation, translation = world_from_registered(lio, truth)
+            self.last_registration = dict(stamp=stamp, mode='gazebo_truth',
+                rotation=rotation.tolist(), translation=translation.tolist(),
+                world_base_position=truth[0].tolist(), world_base_quaternion_xyzw=truth[1].tolist(),
+                camera_body_position=lio[0].tolist(), camera_body_quaternion_xyzw=lio[1].tolist(),
+                pose_wait_s=now-received)
+            self.ingest_cloud(message, received, (rotation, translation))
+            with (self.directory/'registration_history.jsonl').open('a') as stream:
+                stream.write(json.dumps(self.last_registration, allow_nan=False)+'\n')
+
+    def static_cloud_transform(self, message):
+        """Validate the fixed LIO anchor and return its world transform."""
+        translation, quaternion = transform_value(self.buffer.lookup_transform(
+            self.cfg['frame'], message.header.frame_id, Time.from_msg(message.header.stamp)))
+        rotation = rotation_matrix(quaternion)
+        if self.anchor is None:
+            self.anchor = translation, rotation
+            atomic_json(self.directory/'frames.json', dict(
+                frame=self.cfg['frame'], source=message.header.frame_id,
+                translation=translation.tolist(), quaternion_xyzw=quaternion.tolist()))
+        elif (not np.allclose(translation, self.anchor[0], rtol=0, atol=1e-7) or
+              not np.allclose(rotation, self.anchor[1], rtol=0, atol=1e-7)):
+            raise ValueError('world <- camera_init changed; restart the local cost session')
+        return rotation, translation
+
+    def ingest_cloud(self, message, received, registered_transform=None):
+        started = time.perf_counter()
         if self.last_error is not None:
             return
         if not self.pose_fresh(started):
@@ -120,21 +199,16 @@ class LocalCostNode(Node):
         if message.header.frame_id != self.cfg['source_frame']:
             self.tf_dropped += 1; return
         try:
-            transform = transform_value(self.buffer.lookup_transform(
-                self.cfg['frame'], message.header.frame_id, Time.from_msg(message.header.stamp)))
-            if self.anchor is not None and (not np.allclose(transform[0], self.anchor[0], rtol=0, atol=1e-7) or
-                    not np.allclose(rotation_matrix(transform[1]), rotation_matrix(self.anchor[1]), rtol=0, atol=1e-7)):
-                raise ValueError('world <- camera_init changed; restart the local cost session')
-            if self.anchor is None:
-                self.anchor = transform
-                atomic_json(self.directory/'frames.json', dict(frame=self.cfg['frame'], source=message.header.frame_id,
-                    translation=transform[0].tolist(), quaternion_xyzw=transform[1].tolist()))
-            xyz = (cloud_xyz(message).astype(np.float64) @ rotation_matrix(transform[1]).T + transform[0]).astype(np.float32)
+            if registered_transform is None:
+                rotation, translation = self.static_cloud_transform(message)
+            else:
+                rotation, translation = registered_transform
+            xyz = (cloud_xyz(message).astype(np.float64) @ rotation.T + translation).astype(np.float32)
             changed = self.map.add(xyz, seconds(message.header.stamp)); self.accepted += 1
             self.maintenance_samples.append(self.map.last_maintenance_s)
             if self.map.last_in_box_observations:
                 self.input_wall = time.perf_counter()
-                self.latency.received(seconds(message.header.stamp), started, self.input_wall, changed)
+                self.latency.received(seconds(message.header.stamp), received, self.input_wall, changed)
             else:
                 self.outside_scans += 1
         except TransformException:
@@ -165,6 +239,7 @@ class LocalCostNode(Node):
             duration = result_ready-self.job['started_wall']
             report.update(input_scope='local_voxel_box', frame_id=self.cfg['frame'], model=self.cfg['model'],
                 lower=self.job['lower'], upper=self.job['upper'], pipeline_s=duration,
+                registration_mode=self.cfg['registration_mode'], registration=self.job['registration'],
                 queue_depth=0, max_concurrent_jobs=1, voxel_m=self.cfg['voxel_m'])
             report.update(snapshot.metadata)
             self.last_result = (snapshot, cost, report); self.jobs += 1
@@ -204,6 +279,8 @@ class LocalCostNode(Node):
 
     def poll(self):
         now = time.perf_counter()
+        if self.truth_registration:
+            self.register_pending(now)
         if self.future is not None and self.future.done():
             self.finish()
         self.display.poll()
@@ -236,9 +313,8 @@ class LocalCostNode(Node):
                            latency=self.latency.finish(batch, started, published, published))
             with (self.directory/'cache_refresh_history.jsonl').open('a') as stream:
                 stream.write(json.dumps(refresh, allow_nan=False)+'\n')
-        if self.future is not None:
-            self.busy_ticks += 1
-        elif self.ready and fresh and not self.last_error and info['points'] and self.schedule.start(now, info['revision']):
+        if (self.future is None and self.ready and fresh and not self.last_error and
+                info['points'] and self.schedule.start(now, info['revision'])):
             snapshot_started = time.perf_counter()
             snapshot = self.map.snapshot()
             timing = self.latency.snapshot(snapshot_started, time.perf_counter())
@@ -248,7 +324,8 @@ class LocalCostNode(Node):
             if self.mode == 'cloud':
                 self.schedule.finish()
             else:
-                self.job = dict(started_wall=time.perf_counter(), lower=self.map.lower.tolist(), upper=self.map.upper.tolist(), latency=timing)
+                self.job = dict(started_wall=time.perf_counter(), lower=self.map.lower.tolist(), upper=self.map.upper.tolist(),
+                    latency=timing, registration=self.last_registration)
                 self.future = self.pool.submit(predict_filtered,self.worker,self.knn,snapshot)
         if now-self.last_status_wall >= .5:
             self.last_status_wall = now; self.status()
@@ -260,7 +337,11 @@ class LocalCostNode(Node):
             **info, model=self.cfg['model'], input_scope='local_voxel_box', frame_id=self.cfg['frame'],
             received_scans=self.received, accepted_scans=self.accepted, dropped_tf=self.tf_dropped,
             dropped_without_pose=self.pose_gate_dropped, scans_without_in_box_points=self.outside_scans,
-            box_source='lio_odometry', box_size_m=self.cfg['box_size_m'],
+            box_source='gazebo_truth' if self.truth_registration else 'lio_odometry',
+            registration_mode=self.cfg['registration_mode'], registration=self.last_registration,
+            registration_pending=len(self.pending_clouds), registration_dropped=self.registration_dropped,
+            registration_lio_dropped=self.registration_lio_dropped,
+            box_size_m=self.cfg['box_size_m'],
             pose_received=self.pose_received, pose_accepted=self.pose_accepted, pose_dropped=self.pose_dropped,
             pose_stamp=self.pose_stamp, pose_age_s=None if self.pose_wall is None else now-self.pose_wall,
             cloud_received_age_s=None if self.cloud_received_wall is None else now-self.cloud_received_wall,
@@ -329,9 +410,12 @@ def main():
     parser.add_argument('--config', type=Path, default=(CONFIG_DIR / 'local_cost.yaml'))
     parser.add_argument('--model', choices=['small', 'tiny'])
     parser.add_argument('--mode', choices=['cloud', 'cost'], default='cost')
+    parser.add_argument('--frame', help='Override the planning frame for local cost output')
     parser.add_argument('--output', type=Path); parser.add_argument('--rviz', action='store_true')
     args, ros_args = parser.parse_known_args()
     cfg = load_local_config(args.config, args.model)
+    if args.frame:
+        cfg['frame'] = args.frame
     lock = open(f'/tmp/pure3d_entry_local_{os.getuid()}_domain_{int(os.environ.get("ROS_DOMAIN_ID", "0"))}.lock', 'a')
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

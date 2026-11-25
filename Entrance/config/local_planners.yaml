@@ -1,5 +1,5 @@
 # 导航框架运行配置；在对应 launch 中也可找到此文件路径。
-# Usage：ros2 launch Entrance/launch/sim/gazebo.launch.py scene:=building
+# Usage：ros2 launch Entrance/launch/sim/gazebo.launch.py scene:=terrain-gentle
 # Local planner wiring is configured here, not exposed as Gazebo launch arguments.
 # 所有规划器共用的话题名；Gazebo/SCAN/EGO 节点通过 remapping 对齐到这里。
 topics:
@@ -7,3 +7,9 @@ topics:
   cloud: /livox/lidar     # MID360 原始点云
   path: /pct_path         # 参考路径（模式 4 时改为 /pure_path）
   cmd_vel: /cmd_vel       # 唯一的速度控制输入
+# costnav-mppi 只读取全局参考，不启动全局规划器。global_path 时等待上游 Path。
+# 修改后沿用原 total_terminal.sh --planner costnav-mppi --flight-type 4 启动。
+mppi:
+  reference_mode: global_path       # global_path：上游 VST＋GPMP；direct_goal：直接人工目标
+  global_path_topic: /pct_path      # 上游完整 GPMP 路线，XYZ 已是机身参考高度
+  global_lookahead_m: 3.0           # EGO/SCAN：三维投影后沿路线累计前视距离

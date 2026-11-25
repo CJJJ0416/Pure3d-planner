@@ -102,3 +102,7 @@ ablation = planner.plan((0, 4, 0.2), (0, 4, 3.3), step_edges=False)
 [流程和数据约定](docs/POINTCLOUD_ASTAR_GPMP_PLAN.md)说明表面、搜索与机体轨迹的坐标关系。[A*权重说明](docs/ASTAR_COST_WEIGHT.md)给出长度与cost的目标函数。
 
 几何场描述实测占用体素集合的边界，不填洞、不膨胀，不把正值当作射线确认的自由空间。跨阶边是显式几何运动假设。当前保留的真实楼梯案例是参考路径验证，不能由此推断全部缺测、重影场景或实机执行效果。
+
+## 独立实现边界
+
+Light Planner 自行维护支撑面、图搜索、候选与优化实现。运行代码不导入、继承或启动 MPPI、CostNav-MPC。`native.py` 只调用 `common.native.build` 的通用原生编译工具，基础工具不反向导入 planner。三个 planner 的独立导入与求解检查见 `python3 -m unittest planner.verification.independence`。

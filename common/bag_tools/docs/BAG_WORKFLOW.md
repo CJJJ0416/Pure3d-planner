@@ -31,7 +31,7 @@ ros2 launch Entrance/launch/sim/keyboard.launch.py publish_cmd_vel:=false
 
 ```bash
 cd /home/cjh/Pure3D_ws
-ros2 launch Entrance/launch/sim/mission.launch.py action:=plan 'args:=--stepwise --segments 8 --distance-min 1.5 --distance-max 3 --hold-seconds 3 --max-path 4 --output /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_mission_01'
+ros2 launch Entrance/launch/offline/mission.launch.py action:=plan 'args:=--stepwise --segments 8 --distance-min 1.5 --distance-max 3 --hold-seconds 3 --max-path 4 --output /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_mission_01'
 ```
 
 默认场景为 `datasets/wfc_capability_dr_v2/scene_20261109/vst_nominal.pickle`，种子 `821111`，规划阈值 `15`，每段最多尝试 100 次。短目标优先在当前朝向前方选择，并避开此前目标 1 m 范围；前方没有候选时允许转向寻找附近新点。A* 支撑高度、GPMP 高度和采样代价均检查；机身路径为支撑面加 `0.4 m`，不叠加 GPMP 高度偏置。空间切片按物理支撑面判断楼层。
@@ -40,7 +40,7 @@ ros2 launch Entrance/launch/sim/mission.launch.py action:=plan 'args:=--stepwise
 
 ```bash
 cd /home/cjh/Pure3D_ws
-ros2 launch Entrance/launch/sim/mission.launch.py action:=record 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_mission_01'
+ros2 launch Entrance/launch/offline/mission.launch.py action:=record 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_mission_01'
 ```
 
 录包默认保存至该任务目录的 `bag/`。包含 `/livox/lidar2` 原生 CustomMsg、`/livox/lidar`、`/livox/imu`、`/clock`、真值、TF、机器人描述、`/pct_path`、`/scan/goal` 和 `/control_input`。录包时启动 Faster-LIO 会终止本次录制并报告冲突，避免保存估计 TF。退出使用本终端的 `Ctrl+C`，等待 rosbag 写完元数据与检查报告。
@@ -49,7 +49,7 @@ ros2 launch Entrance/launch/sim/mission.launch.py action:=record 'args:=--missio
 
 ```bash
 cd /home/cjh/Pure3D_ws
-ros2 launch Entrance/launch/sim/mission.launch.py action:=follow 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_mission_01'
+ros2 launch Entrance/launch/offline/mission.launch.py action:=follow 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_mission_01'
 ```
 
 `follow` 等待录包、初始静止时间与路径订阅者就绪。实测位置距目标 ≤`0.2 m` 并持续 `0.5 s` 后，使用现有 P 事件软暂停，等待机器人稳定并静止 3 秒，随后才从最新 `world/base` 位姿选择下一个可通行新点。规划完成后只发布一次可靠、持久化的机身路径与 `/scan/goal`，再恢复移动。每段超时为 `max(90 s, 3×路径长度/0.35 m/s)`，使用仿真时间。
@@ -60,7 +60,7 @@ ros2 launch Entrance/launch/sim/mission.launch.py action:=follow 'args:=--missio
 
 ```bash
 cd /home/cjh/Pure3D_ws
-ros2 launch Entrance/launch/sim/mission.launch.py action:=validate 'args:=--bag /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_mission_01/bag --mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_mission_01'
+ros2 launch Entrance/launch/offline/mission.launch.py action:=validate 'args:=--bag /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_mission_01/bag --mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_mission_01'
 ```
 
 检查包括话题/类型、传感器时间单调与中断、前 10 秒静止真值、初始静止 IMU 窗口、最终扫描的 IMU 覆盖、四段目标/到达记录、后 5 秒静止和 TF 支路。缺少 `/livox/lidar2` 的旧 bag 不符合本接口，不能仅用 `/livox/lidar` 的话题名替代。
@@ -74,11 +74,11 @@ cd /home/cjh/Pure3D_ws
 ROS_DOMAIN_ID=184 ros2 launch Entrance/launch/sim/faster_lio.launch.py bag:=/home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_mission_01/bag
 ```
 
-终端 B：确认 Faster-LIO 和 TF 桥就绪后，以默认 1 倍速回放，并存储注册扫描、位姿和 goal。此时不运行 `ros2 launch Entrance/launch/sim/whole_map.launch.py`。
+终端 B：确认 Faster-LIO 和 TF 桥就绪后，以默认 1 倍速回放，并存储注册扫描、位姿和 goal。此时不运行 `ros2 launch Entrance/launch/offline/whole_map.launch.py`。
 
 ```bash
 cd /home/cjh/Pure3D_ws
-ros2 launch Entrance/launch/sim/mission.launch.py action:=play 'args:=--bag /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_mission_01/bag --mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_mission_01'
+ros2 launch Entrance/launch/offline/mission.launch.py action:=play 'args:=--bag /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_mission_01/bag --mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_mission_01'
 ```
 
 `play` 默认域为 `184`，支持 `--rate`。只回放传感器、记录的 `/clock`、真值/TF、机器人描述和段目标；不回放 `/pct_path` 或 `/control_input`，不生成额外时钟。预检拒绝 bag 中的 `map/camera_init/body` 估计 TF，回放重建 `world → map → camera_init → body`，其中 `map → camera_init` 严格为单位变换。
@@ -91,7 +91,7 @@ bag EOF 后，`play` 按墙上时间继续等待 Faster-LIO 的点云和机身�
 
 ```bash
 cd /home/cjh/Pure3D_ws
-ros2 launch Entrance/launch/sim/mission.launch.py action:=nodes 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_mission_01'
+ros2 launch Entrance/launch/offline/mission.launch.py action:=nodes 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_mission_01'
 ```
 
 使用 `execution.json` 的路径发布、实测到达与停留完成记录分段。`n0` 保存初始静止期间的全部注册扫描；`n1…n8` 从各自路径发布开始，保存运动、到达后停留及等待下一段规划的全部扫描，到下一次路径发布时结束；最后静止尾段归入 `n8`。节点位姿取到达时刻附近的 LIO 机身位姿并表达为 `map`。每节点保存 PCD/NPY、父节点、goal、运动与停留时间、帧/点范围及 `eroi.json` 的空间块集合。
@@ -102,7 +102,7 @@ ros2 launch Entrance/launch/sim/mission.launch.py action:=nodes 'args:=--mission
 
 ```bash
 cd /home/cjh/Pure3D_ws
-ros2 launch Entrance/launch/sim/mission.launch.py action:=cost 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_mission_01'
+ros2 launch Entrance/launch/offline/mission.launch.py action:=cost 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_mission_01'
 ```
 
 此命令不依赖 ROS 时钟、Gazebo 或 Faster-LIO。Small best56 只加载一次，依次输出 `offline/node_cost/n*/prediction.pcd`。**离线 cost 默认 `--inference-frame world`**：先按已保存的完整 `world → map` 变换把 XYZ 变换到重力对齐的 `world`，再按固定 `4×4×3 m` core 与 `1 m` 上下文分块、采样和编码。输出 PCD 始终保留原始 `map` XYZ 和点序；`map → camera_init` 的单位 TF 保持不变。
@@ -113,7 +113,7 @@ node 负责时间区间与原始点归属；上下文来自已经完成的最终
 
 ```bash
 cd /home/cjh/Pure3D_ws
-ros2 launch Entrance/launch/sim/mission.launch.py action:=merge 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_mission_01'
+ros2 launch Entrance/launch/offline/mission.launch.py action:=merge 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_mission_01'
 ```
 
 输出 `offline/merged/prediction.pcd`（XYZ + `trav_cost`）和 `cost.npy`。合并前验证节点范围无重叠/空洞、节点与地图版本一致、每个预测 PCD 的 XYZ 和点序正确、cost 数量及数值有效。上下文点不参与重复拼接；缺少任何节点结果时不标记合并成功。
@@ -122,7 +122,7 @@ ros2 launch Entrance/launch/sim/mission.launch.py action:=merge 'args:=--mission
 
 ```bash
 cd /home/cjh/Pure3D_ws
-ROS_DOMAIN_ID=184 ros2 launch Entrance/launch/sim/mission.launch.py action:=view 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_mission_01 --rviz'
+ROS_DOMAIN_ID=184 ros2 launch Entrance/launch/offline/mission.launch.py action:=view 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_mission_01 --rviz'
 ```
 
 显示 cost、空间块、goal 节点和 LIO 实际轨迹；重力对齐版本默认 Fixed Frame 为 `world`，数据仍通过 TF 由 `map` 表达。默认最多显示 100 万个原始点的均匀子集以保持交互速度；保存的 PCD 和 cost 仍保留全部点。可通过 `--max-points` 调整显示上限。
@@ -133,11 +133,11 @@ ROS_DOMAIN_ID=184 ros2 launch Entrance/launch/sim/mission.launch.py action:=view
 
 ```bash
 cd /home/cjh/Pure3D_ws
-ros2 launch Entrance/launch/sim/mission.launch.py action:=cost 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_nodes_20261114/mission --context-source node --inference-frame world --variant eroi'
-ros2 launch Entrance/launch/sim/mission.launch.py action:=merge 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_nodes_20261114/mission --variant eroi'
+ros2 launch Entrance/launch/offline/mission.launch.py action:=cost 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_nodes_20261114/mission --context-source node --inference-frame world --variant eroi'
+ros2 launch Entrance/launch/offline/mission.launch.py action:=merge 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_nodes_20261114/mission --variant eroi'
 /home/cjh/miniconda3/envs/pure3d-ptv3/bin/python -m common.experiments.node_compare run --mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_nodes_20261114/mission
 /usr/bin/python3 -m common.experiments.node_compare plot --mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_nodes_20261114/mission
-ROS_DOMAIN_ID=184 ros2 launch Entrance/launch/sim/mission.launch.py action:=view 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_nodes_20261114/mission --compare-nodes --cycle-seconds 6 --rviz'
+ROS_DOMAIN_ID=184 ros2 launch Entrance/launch/offline/mission.launch.py action:=view 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_nodes_20261114/mission --compare-nodes --cycle-seconds 6 --rviz'
 ```
 
 本次这些计算已完成；前四条为复现流程，已有输出目录不会覆盖。再次计算使用新的任务/输出目录。查看保存结果只需最后一条，先关闭当前同域 Entry 查看器。
@@ -156,7 +156,7 @@ VST 拼接按固定 `layer/x/y` 单元采用最新观测 node，保留各 node �
 
 ```bash
 cd /home/cjh/Pure3D_ws
-ROS_DOMAIN_ID=184 ros2 launch Entrance/launch/sim/mission.launch.py action:=view 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_nodes_20261114/mission --nodes-eroi --cycle-seconds 4 --rviz'
+ROS_DOMAIN_ID=184 ros2 launch Entrance/launch/offline/mission.launch.py action:=view 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_nodes_20261114/mission --nodes-eroi --cycle-seconds 4 --rviz'
 ```
 
 每 4 秒轮播一个 node。使用 RViz 的 `Interact` 点击 `n0…n8` 的球形节点，会停止轮播并显示该 node 的完整观测点云；左侧也可以独立勾选各 node 话题，重叠观测不会去重。`ACTIVE node EROI spatial blocks` 显示当前 node 涉及的所有 `4×4×3 m` 重力对齐空间块。这是按运动与停留区间组织的观测 EROI，不包含 EDEN 的未知增益计算或 frontier 提取。
@@ -165,7 +165,7 @@ ROS_DOMAIN_ID=184 ros2 launch Entrance/launch/sim/mission.launch.py action:=view
 
 ```bash
 cd /home/cjh/Pure3D_ws
-ros2 launch Entrance/launch/sim/mission.launch.py action:=status 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_mission_01'
+ros2 launch Entrance/launch/offline/mission.launch.py action:=status 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/short_mission_01'
 ```
 
 状态分别展示规划、实际执行、录制、bag 检查、回放建图、分 node、cost 与合并；规划成功不代表机器人执行成功。主要产物：
@@ -201,7 +201,7 @@ VST nominal 教师参数单独保存在规划清单；Entry 使用 Small 解冻 
 
 ```bash
 cd /home/cjh/Pure3D_ws
-ROS_DOMAIN_ID=184 ros2 launch Entrance/launch/sim/mission.launch.py action:=view 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/live_20261114/mission --rviz'
+ROS_DOMAIN_ID=184 ros2 launch Entrance/launch/offline/mission.launch.py action:=view 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/live_20261114/mission --rviz'
 ```
 
 ## 重力方向修正与同输入 VST 对照
@@ -211,8 +211,8 @@ ROS_DOMAIN_ID=184 ros2 launch Entrance/launch/sim/mission.launch.py action:=view
 ```bash
 cd /home/cjh/Pure3D_ws
 # 已有产物不覆盖；复现到新输出目录时可使用这些命令
-ros2 launch Entrance/launch/sim/mission.launch.py action:=cost 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/live_20261114/mission --inference-frame world --variant gravity'
-ros2 launch Entrance/launch/sim/mission.launch.py action:=merge 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/live_20261114/mission --variant gravity'
+ros2 launch Entrance/launch/offline/mission.launch.py action:=cost 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/live_20261114/mission --inference-frame world --variant gravity'
+ros2 launch Entrance/launch/offline/mission.launch.py action:=merge 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/live_20261114/mission --variant gravity'
 /home/cjh/miniconda3/envs/pure3d-ptv3/bin/python -m common.experiments.compare vst --mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/live_20261114/mission
 /home/cjh/miniconda3/envs/pure3d-ptv3/bin/python -m common.experiments.compare measure --mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/live_20261114/mission
 ```
@@ -232,9 +232,9 @@ VST 也直接使用这份 LIO 观测，不使用完整场景的既有 nominal �
 
 ```bash
 cd /home/cjh/Pure3D_ws
-ROS_DOMAIN_ID=184 ros2 launch Entrance/launch/sim/mission.launch.py action:=view 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/live_20261114/mission --compare --rviz'
+ROS_DOMAIN_ID=184 ros2 launch Entrance/launch/offline/mission.launch.py action:=view 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/live_20261114/mission --compare --rviz'
 # 仅看重力修正后的全部原始点 cost：
-ROS_DOMAIN_ID=184 ros2 launch Entrance/launch/sim/mission.launch.py action:=view 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/live_20261114/mission --variant gravity --rviz'
+ROS_DOMAIN_ID=184 ros2 launch Entrance/launch/offline/mission.launch.py action:=view 'args:=--mission /home/cjh/Pure3D_ws/outputs/entry_bag_mission/live_20261114/mission --variant gravity --rviz'
 ```
 
 ## 实际短目标与 node EROI 执行（2026-11-14）

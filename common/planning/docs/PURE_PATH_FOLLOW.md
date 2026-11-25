@@ -4,6 +4,12 @@
 
 默认后端为 `light_scan`。Light 根据局部 cost 分层图搜索候选、评分并发布 `/pure_path`。SCAN 接收参考路径，使用自身占用图生成、优化局部 B 样条，由 `closed_loop_controller` 发布 `/cmd_vel`。人工目标来自 RViz 的 `end_pos`。
 
+独立学习规划入口使用 Faster-LIO 的 `body` 和在线 `trav_cost`。CostField 参与分层图边评分及 MPC 轨迹代价，CostNav 直接发布 `/cmd_vel` 和 `/pure_path`。
+
+```bash
+./Entrance/shell/total_terminal.sh --scene costnav-stairs --planner costnav
+```
+
 人工 marker 默认与实际 `/scan/goal` 使用相同 XYZ，移除了旧的 0.5 m 显示高度偏置。`goal_marker_height_offset` 默认 0，可显式配置显示偏移且反馈对称抵消。模式 4 在松开 marker 时提交目标。局部候选搜索优先选择当前范围内已经可达的目标候选，避免代价评分继续选择越过目标的路径。
 
 ### 靠近目标后取消
@@ -146,7 +152,7 @@ ros2 launch scan_planner workspace.launch.py  flight_type:=3 manual_markers:=tru
 
 ```bash
 cd /home/cjh/Pure3D_ws
-ros2 launch Entrance/launch/sim/follow.launch.py output:=/absolute/new_output_directory
+ros2 launch Entrance/launch/offline/follow.launch.py output:=/absolute/new_output_directory
 ```
 
 默认沿用现有 ROS 域。总入口使用 `ROS_LOCALHOST_ONLY=0` 时，该终端也需要相同设置。拖动现有 `end_pos` interactive marker 后，桥发布 `/scan/goal`。协调器订阅 `/scan/goal`。A* 成功时发布 `/pure_path`，失败或 cost 暂时不可用时，向 `/scan/fallback_goal` 发布原始 goal，由 SCAN 自身占用图规划。同一 goal 不自动重试，移动 goal 后再计算新的 A*。此功能由 `goal_fallback:=true` 显式启用，原有入口默认不变。

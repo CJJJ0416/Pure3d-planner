@@ -41,16 +41,20 @@ class WorkerClient:
         atomic_json(self.directory / 'model.json', value['model'])
         return value
 
-    def predict(self, snapshot, query_range=None, input_path=None, force_full=False, cache_namespace=None):
+    def predict(self, snapshot, query_range=None, input_path=None, force_full=False,
+                cache_namespace=None, filter_context=False):
         suffix = '' if query_range is None else '_'+('_'.join(map(str, query_range)))
         stem = self.jobs / f'r{snapshot.revision}{suffix}'
         source, dest, report = stem.with_suffix('.input.npy'), stem.with_suffix('.cost.npy'), stem.with_suffix('.json')
         query_path = stem.with_suffix('.query.npy')
+        keep_path = stem.with_suffix('.keep.npy')
         started = time.perf_counter()
         context = getattr(snapshot, 'context_coord', snapshot.coord)
         query_indices = getattr(snapshot, 'query_indices', None)
         if query_indices is not None and query_range is not None:
             raise ValueError('Context snapshots cannot also specify query_range')
+        if filter_context and (query_indices is None or input_path is not None):
+            raise ValueError('Worker KNN requires a local context snapshot')
         if input_path is None:
             atomic_npy(source, context)
         request = dict(op='predict', revision=snapshot.revision, stamp=snapshot.stamp,
@@ -61,6 +65,9 @@ class WorkerClient:
             atomic_npy(query_path, query_indices)
             request['query_indices'] = str(query_path)
             request['context_metadata'] = snapshot.metadata
+        if filter_context:
+            request.update(knn_mask=str(keep_path), context_revision=snapshot.context_revision,
+                           query_revision=snapshot.query_revision)
         saved = time.perf_counter()
         request['force_full']=bool(force_full)
         if cache_namespace is not None:
@@ -73,6 +80,10 @@ class WorkerClient:
             if value['revision'] != snapshot.revision:
                 raise RuntimeError('Worker returned a different map revision')
             prediction = np.load(dest)
+            if filter_context:
+                from utils.Filter.knn import restore_filtered_snapshot
+
+                snapshot = restore_filtered_snapshot(snapshot, np.load(keep_path), value['knn_filter'])
             expected = len(snapshot.coord) if query_range is None else query_range[1]-query_range[0]
             if prediction.shape != (expected,):
                 raise RuntimeError('Cost result has a different point count')
@@ -80,7 +91,7 @@ class WorkerClient:
                 worker_roundtrip_s=response_ready-saved, output_read_s=time.perf_counter()-response_ready)
             return snapshot, prediction, value
         finally:
-            for path in (source, dest, report, query_path):
+            for path in (source, dest, report, query_path, keep_path):
                 path.unlink(missing_ok=True)
 
     def close(self):

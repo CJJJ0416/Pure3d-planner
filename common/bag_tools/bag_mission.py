@@ -17,7 +17,7 @@ from common.io import atomic_json
 from common.bag_tools.mission_core import FollowState
 
 
-DEFAULT_SCENE = ROOT/'datasets/wfc_capability_dr_v2/scene_20261109'
+DEFAULT_SCENE = ROOT/'datasets/simulation/terrain_gentle_20261124/scene'
 DEFAULT_SPAWN = ROOT/'datasets/simulation/gazebo_terrain/spawn.json'
 DEFAULT_NATIVE = ROOT/'datasets/cache/vst_native_py310'
 

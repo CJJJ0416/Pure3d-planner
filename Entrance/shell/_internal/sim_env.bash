@@ -8,7 +8,10 @@ export PURE3D_WS="$PURE3D_SIM_WS"
 export PURE3D_UNITREE_ROOT="$PURE3D_WS/Simulator/unitree_gazebo"
 export PURE3D_LIO_MODE=sim
 # Independently opened simulation terminals must use the same ROS transport.
-export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-0}"
+if [[ -z "${ROS_DOMAIN_ID:-}" ]]; then
+  ROS_DOMAIN_ID="$(/usr/bin/python3 -c 'import sys,yaml; print(yaml.safe_load(open(sys.argv[1])).get("ros_domain_id", 0))' "$PURE3D_WS/Entrance/config/startup.yaml")"
+fi
+export ROS_DOMAIN_ID
 export ROS_LOCALHOST_ONLY="${ROS_LOCALHOST_ONLY:-1}"
 # 仿真构建/安装根目录与 libtorch 位置；都允许外部环境变量覆盖。
 export PURE3D_SIM_ROOT="${PURE3D_SIM_ROOT:-$PURE3D_SIM_WS/.cache/gazebo_ws}"

@@ -1,10 +1,10 @@
 """仿真单项入口：选择场景，启动 A1、MID360、控制器与所选规划器。
 
 Usage（工作区根目录，先 source /opt/ros/humble/setup.bash）：
-  ros2 launch Entrance/launch/sim/gazebo.launch.py scene:=building
-  ros2 launch Entrance/launch/sim/gazebo.launch.py scene:=terrain-prepared gui:=false rviz:=false
-  ros2 launch Entrance/launch/sim/gazebo.launch.py scene:=building x:=-5.5 y:=6.0 height:=0.5 yaw:=0.0
-  ros2 launch Entrance/launch/sim/gazebo.launch.py scene:=terrain-prepared dry_run:=true
+  ros2 launch Entrance/launch/sim/gazebo.launch.py scene:=terrain-gentle
+  ros2 launch Entrance/launch/sim/gazebo.launch.py scene:=terrain-gentle gui:=false rviz:=false
+  ros2 launch Entrance/launch/sim/gazebo.launch.py scene:=terrain-gentle x:=-5.5 y:=6.0 height:=0.5 yaw:=0.0
+  ros2 launch Entrance/launch/sim/gazebo.launch.py scene:=terrain-gentle dry_run:=true
   ros2 launch Entrance/launch/sim/gazebo.launch.py list_scenes:=true
   ros2 launch Entrance/launch/sim/gazebo.launch.py --show-args
 """
@@ -18,7 +18,7 @@ from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, LogI
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 
 # 修改默认场景：Entrance/config/startup.yaml；修改 world、模型、出生点：Entrance/config/scenes/<场景>.yaml。
-# SCAN 规划参数：Entrance/config/scan.yaml。
+# 规划参数：Entrance/config/scan.yaml 或 Entrance/config/real/costnav.yaml。
 # 话题配置：Entrance/config/local_planners.yaml。
 LAUNCH_ROOT = Path(__file__).resolve().parent      # Entrance/launch/sim
 COMMON_ROOT = LAUNCH_ROOT.parent                   # Entrance/launch，存放 sim/real 共用 runtime.py

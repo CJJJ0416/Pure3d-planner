@@ -16,7 +16,7 @@ import time
 import numpy as np
 from common.planning.surface import SurfaceQueries, LocalCandidateQueries, curve_samples
 from common.io import atomic_json
-from common.planning.rolling_reference import rolling_prefix, FrozenPrefixInvalid
+from common.planning.rolling_reference import remaining_reference, rolling_prefix, FrozenPrefixInvalid
 
 
 def path_distances(points,polyline):
@@ -89,6 +89,8 @@ def main():
     parser.add_argument('--goal-tolerance-xy',type=float,default=.3)
     parser.add_argument('--goal-tolerance-z',type=float,default=.2)
     args=parser.parse_args()
+    mppi=False
+    rolling=args.backend=='light'
     if not np.isfinite(args.bridge_body_height) or args.bridge_body_height<=0:
         parser.error('--bridge-body-height must be positive and finite')
     if not np.isfinite(args.cost_limit) or not 0<args.cost_limit<=1:
@@ -109,8 +111,9 @@ def main():
         def __init__(self):
             super().__init__('entry_local_astar_follow',parameter_overrides=[Parameter('use_sim_time',value=True)])
             self.buffer=Buffer();self.listener=TransformListener(self.buffer,self)
-            engine=LocalCandidateQueries if args.backend=='light' else SurfaceQueries
-            self.engine=engine(args.output/'planner',cost_limit=args.cost_limit);self.pool=ThreadPoolExecutor(max_workers=1);self.future=None
+            engine=LocalCandidateQueries if rolling else SurfaceQueries
+            self.engine=engine(args.output/'planner',cost_limit=args.cost_limit)
+            self.pool=ThreadPoolExecutor(max_workers=1);self.future=None
             self.goal=None;self.generation=0;self.pending=False;self.attempt=0
             self.cloud=None;self.cloud_wall=0.;self.cost_valid=False;self.status_wall=0.
             self.body=None;self.tf_stamp=None;self.tf_changed_wall=0.;self.speed=0.
@@ -121,15 +124,19 @@ def main():
             self.last_hold=0.;self.last_status=0.;self.last_marker=0.;self.mode_ready=False
             self.started_wall=0.;self.source=None;self.command_stamp=None;self.accepted=False
             self.query_times=[];self.fallback_enabled=False;self.handoff_started=None
-            self.future_goal_id=None;self.path_publications=0;self.fallback_publications=0
+            self.future_goal_id=None;self.future_cloud_key=None
+            self.path_publications=0;self.fallback_publications=0
             self.path_pub=self.create_publisher(PathMsg,'/pure_path',durable)
             self.fallback_pub=self.create_publisher(PoseStamped,'/scan/fallback_goal',10)
-            self.astar_pub=self.create_publisher(PathMsg,'/entry/astar_path',durable)
+            self.astar_pub=self.create_publisher(PathMsg,'/entry/mppi_path' if mppi else '/entry/astar_path',durable)
             self.hold_pub=self.create_publisher(Bool,'/entry/navigation/hold',durable)
             self.status_pub=self.create_publisher(String,'/entry/local_astar_follow/status',durable)
-            self.marker_pub=self.create_publisher(Marker,'/scan/optimal_list',durable)
+            marker_topic = '/entry/local/mppi_route' if mppi else '/scan/optimal_list'
+            self.marker_pub=self.create_publisher(Marker,marker_topic,durable)
             self.candidate_pub=self.create_publisher(MarkerArray,'/entry/local/candidate_paths',durable)
             self.last_report=None;self.continuations=0
+            self.last_evaluation=None;self.last_verified_wall=None
+            self.mppi_handoff_ms=[]
             self.last_query_wall=0.;self.future_tail=False;self.rolling_ready=False;self.awaiting_reference_ack=False
             self.blocked_key=None;self.next_retry_wall=0.;self.recovery_queries=0
             self.resolved_goal=None;self.resolved_goal_wall=None;self.last_goal_result=None
@@ -151,7 +158,7 @@ def main():
             for namespace in ['entry_astar_comparison','entry_scan_reference']:
                 for number in [0,1]:
                     m=Marker();m.header.frame_id='world';m.ns=namespace;m.id=number;m.action=Marker.DELETE;self.marker_pub.publish(m)
-            self.hold_pub.publish(Bool(data=True));self.event('started',route_topic='/pure_path',start_frame='base',goal_topic='/scan/goal',backend=args.backend,trigger='rolling_far_tail' if args.backend=='light' else 'goal_position_change')
+            self.hold_pub.publish(Bool(data=True));self.event('started',route_topic='/pure_path',start_frame='base',goal_topic='/scan/goal',backend=args.backend,trigger='rolling_far_tail' if rolling else 'goal_position_change')
 
         def event(self,name,**values):
             row=dict(event=name,wall=time.perf_counter(),sim=self.get_clock().now().nanoseconds*1e-9,**values)
@@ -169,6 +176,7 @@ def main():
             value=json.loads(m.data);self.cost_valid=bool(value.get('valid')) and not value.get('error');self.status_wall=time.perf_counter()
 
         def on_cloud(self,m):
+            received=time.perf_counter()
             if not m.width*m.height:self.cloud=None;return
             fields=[(f.name,f.offset,f.datatype,f.count) for f in m.fields]
             expected=[(n,4*i,7,1) for i,n in enumerate(['x','y','z','trav_cost'])]
@@ -178,7 +186,8 @@ def main():
             a=np.frombuffer(m.data,dtype='<f4').reshape(-1,4).copy()
             if not np.isfinite(a).all():self.cloud=None;self.error='Nonfinite local cost';return
             self.cloud=dict(xyz=a[:,:3],cost=a[:,3],stamp=stamp_ns(m.header.stamp)*1e-9,
-                            key=hashlib.blake2b(a.tobytes(),digest_size=10).hexdigest())
+                            key=hashlib.blake2b(a.tobytes(),digest_size=10).hexdigest(),
+                            received_wall=received)
             self.cloud_wall=time.perf_counter()
 
         def on_goal(self,m):
@@ -191,6 +200,9 @@ def main():
                     goal=rotation_matrix([q.x,q.y,q.z,q.w])@goal+[t.x,t.y,t.z]
             except TransformException as error:self.error=str(error);return
             if self.goal is not None and np.linalg.norm(goal-self.goal)<.01:return
+            if mppi:
+                self.clear_route()
+                self.last_report=None;self.last_evaluation=None;self.last_verified_wall=None
             self.goal=goal;self.generation+=1;self.pending=True;self.hold=True;self.phase='waiting_cost';self.error=None
             self.ack_wall=None;self.arrival_since=None;self.source=None;self.accepted=False
             self.rolling_ready=False;self.awaiting_reference_ack=False
@@ -212,6 +224,7 @@ def main():
             self.pending=False;self.accepted=False;self.source=None;self.rolling_ready=False
             self.awaiting_reference_ack=False;self.handoff_started=None;self.command_stamp=None
             self.clear_route();self.last_report=None
+            self.last_evaluation=None;self.last_verified_wall=None
             self.goal=None;self.phase='arrived' if reason=='arrived' else 'cancelled'
             self.last_goal_result=dict(goal_id=self.generation,requested_goal=target,reason=reason,
                 resolved_goal=None if self.resolved_goal is None else self.resolved_goal.tolist())
@@ -257,8 +270,11 @@ def main():
             candidates=report.get('candidates',[])
             self.event('scan_reference_rejected',goal_id=self.generation,
                        candidate_index=index-1)
-            if args.backend=='light' and index<len(candidates):
+            if mppi and (self.cloud is None or self.cloud['key']!=report.get('cloud_key') or not self.cost_valid):
+                self.fallback('Cost changed after SCAN rejected the reference',now,replan_from_base=True)
+            elif rolling and index<len(candidates):
                 report=dict(report,scan_candidate_index=index)
+                if mppi:report['first_blocked_xyz']=candidates[index].get('first_blocked_xyz')
                 self.publish_route(report,np.asarray(candidates[index]['body_xyz']),now)
             else:self.fallback('SCAN rejected all available candidate references',now)
 
@@ -279,15 +295,17 @@ def main():
 
         def publish_candidates(self,report,header):
             markers=MarkerArray()
+            items=[] if report is None else report.get('candidates',[])
+            selected=0 if report is None else report.get('scan_candidate_index',0)
             for number in range(16):
                 marker=Marker();marker.header=header;marker.ns='entry_light_candidates';marker.id=number
                 marker.pose.orientation.w=1.
-                items=[] if report is None else report.get('candidates',[])
                 if number>=len(items):marker.action=Marker.DELETE
                 else:
-                    marker.type=Marker.LINE_STRIP;marker.action=Marker.ADD;marker.scale.x=.04 if number==0 else .018
-                    marker.color.r=.95 if number==0 else .2;marker.color.g=.1 if number==0 else .5
-                    marker.color.b=.5 if number==0 else 1.;marker.color.a=1. if number==0 else .35
+                    is_selected=number==selected
+                    marker.type=Marker.LINE_STRIP;marker.action=Marker.ADD;marker.scale.x=.04 if is_selected else .018
+                    marker.color.r=.95 if is_selected else .2;marker.color.g=.1 if is_selected else .5
+                    marker.color.b=.5 if is_selected else 1.;marker.color.a=1. if is_selected else .35
                     marker.points=[Point(x=float(p[0]),y=float(p[1]),z=float(p[2]+.02)) for p in items[number]['body_xyz']]
                 markers.markers.append(marker)
             marker=Marker();marker.header=header;marker.ns='entry_light_frozen';marker.id=0;marker.pose.orientation.w=1.
@@ -298,11 +316,21 @@ def main():
                 marker.color.r=1.;marker.color.g=.65;marker.color.a=1.
                 marker.points=[Point(x=float(p[0]),y=float(p[1]),z=float(p[2]+.04)) for p in prefix]
             markers.markers.append(marker)
+            if mppi:
+                marker=Marker();marker.header=header;marker.ns='entry_mppi_support_end';marker.id=0
+                marker.pose.orientation.w=1.;marker.action=Marker.DELETE
+                point=None if report is None else report.get('first_blocked_xyz')
+                if point is not None:
+                    marker.action=Marker.ADD;marker.type=Marker.SPHERE
+                    marker.pose.position=Point(x=float(point[0]),y=float(point[1]),z=float(point[2]+.03))
+                    marker.scale.x=marker.scale.y=marker.scale.z=.12
+                    marker.color.r=1.;marker.color.g=.35;marker.color.a=1.
+                markers.markers.append(marker)
             self.candidate_pub.publish(markers)
 
         def fallback(self,reason,now,*,replan_from_base=False):
             self.error=reason
-            if self.mode==4 or args.no_goal_fallback:
+            if mppi or self.mode==4 or args.no_goal_fallback:
                 self.clear_route();self.source=None;self.accepted=False;self.hold=True
                 self.phase='cost_blocked';self.pending=False;self.handoff_started=None
                 self.rolling_ready=False;self.awaiting_reference_ack=False
@@ -310,7 +338,7 @@ def main():
                 self.next_retry_wall=now+.5
                 self.hold_pub.publish(Bool(data=True))
                 self.event('cost_blocked',goal_id=self.generation,reason=reason,cost_limit=args.cost_limit)
-                if replan_from_base and args.backend=='light':
+                if replan_from_base and rolling:
                     self.phase='waiting_cost';self.pending=True;self.recovery_queries+=1
                     self.event('prefix_recovery_scheduled',goal_id=self.generation,
                                reason=reason,policy='hold_then_search_from_current_base')
@@ -353,6 +381,7 @@ def main():
                             (self.fallback_enabled and self.fallback_pub.get_subscription_count()>0))
             self.mode_ready=(self.mode in (3,4) and fallback_ready and now-self.mode_wall<3. and
                              self.path_pub.get_subscription_count()>0)
+            if mppi:self.mode_ready=self.mode_ready and self.mode==4
 
         def publish_route(self,report,path,now):
             incremental=(report.get('reference_update')=='tail' and self.source=='astar' and
@@ -365,10 +394,13 @@ def main():
             self.source='astar';self.command_stamp=self.route_stamp;self.published_wall=now;self.error=None
             self.awaiting_reference_ack=True
             if incremental:self.handoff_started=now
-            elif switching or args.backend=='light':
+            elif switching or rolling:
                 self.accepted=False;self.phase='waiting_scan_path';self.hold=True;self.handoff_started=now
                 self.hold_pub.publish(Bool(data=True))
             self.astar_pub.publish(msg);self.path_pub.publish(msg);self.path_publications+=1
+            if mppi and report.get('cloud_received_wall') is not None:
+                self.mppi_handoff_ms.append(1000*(time.perf_counter()-report['cloud_received_wall']))
+                self.mppi_handoff_ms=self.mppi_handoff_ms[-1000:]
             self.last_report=report;self.publish_candidates(report,msg.header)
             self.event('pure_path_published',goal_id=self.generation,poses=len(path),start=path[0].tolist(),goal=path[-1].tolist(),
                        requested_goal=self.goal.tolist(),cloud_key=report['cloud_key'],graph_prepare_s=report['graph_prepare_s'],
@@ -377,6 +409,39 @@ def main():
             m=Marker();m.header=msg.header;m.ns='entry_local_astar_follow';m.id=0;m.type=Marker.LINE_STRIP;m.pose.orientation.w=1.
             m.scale.x=.045;m.color.r=.1;m.color.g=.85;m.color.b=1.;m.color.a=1.
             m.points=[Point(x=float(p[0]),y=float(p[1]),z=float(p[2]+.02)) for p in path];self.marker_pub.publish(m)
+
+        def retry_mppi_snapshot(self,now):
+            self.pending=True
+            self.next_retry_wall=max(now,self.last_query_wall+1./args.light_update_hz)
+            self.event('stale_plan_discarded',goal_id=self.generation,cloud_key=self.future_cloud_key)
+
+        def handle_mppi_result(self, report, path, now, fresh):
+            if not fresh:
+                self.fallback('Cost unavailable or stale for this goal',now)
+                self.blocked_key=None
+                return
+            if (report['cloud_key']!=self.cloud['key'] or
+                    np.linalg.norm(np.asarray(report['requested_body_endpoints'][0])-self.body)>.3):
+                self.retry_mppi_snapshot(now)
+                return
+            self.last_evaluation=report
+            header=Header(frame_id='world',stamp=self.get_clock().now().to_msg())
+            if report['current_reference_valid']:
+                self.last_verified_wall=now
+            if path is None:
+                if report['current_reference_valid'] and self.accepted:
+                    self.publish_candidates(report,header)
+                    return
+                self.fallback(report['error'],now)
+                self.publish_candidates(report,header)
+                return
+            if self.accepted and report['current_reference_valid'] and self.route is not None:
+                old_ends_close=np.linalg.norm(self.route[-1]-path[-1])<.1
+                if old_ends_close and path_distances(path,self.route).max()<.1:
+                    self.publish_candidates(report,header)
+                    return
+            self.last_verified_wall=now
+            self.publish_route(report,path,now)
 
         def tick(self):
             now=time.perf_counter();self.check_mode(now)
@@ -393,7 +458,7 @@ def main():
             owners=[p.node_name for p in self.get_publishers_info_by_topic('/pure_path') if p.node_name!=self.get_name()]
             other_holds=[p.node_name for p in self.get_publishers_info_by_topic('/entry/navigation/hold') if p.node_name!=self.get_name()]
             ready=base_valid and self.mode_ready and not owners and not other_holds
-            if (args.backend=='light' and self.phase=='cost_blocked' and self.goal is not None
+            if (rolling and self.phase=='cost_blocked' and self.goal is not None
                     and ready and fresh and self.cloud['key']!=self.blocked_key
                     and now>=self.next_retry_wall):
                 self.phase='waiting_cost';self.pending=True;self.recovery_queries+=1
@@ -412,12 +477,13 @@ def main():
                     if self.goal is None:self.event('cancelled_plan_discarded',goal_id=report['manual_goal_id'])
                     elif report['manual_goal_id']!=self.generation:self.event('superseded_plan',goal_id=report['manual_goal_id'])
                     elif ready and active:
-                        if self.phase!='settling_goal':
+                        if self.phase!='settling_goal' and (not mppi or (fresh and report['cloud_key']==self.cloud['key'])):
                             resolved=report.get('resolved_goal_body')
                             self.resolved_goal=None if resolved is None else np.asarray(resolved)
                             self.resolved_goal_wall=now
                         if self.goal_errors(now)['inside']:
                             self.hold=True;self.accepted=False;self.phase='settling_goal'
+                        elif mppi:self.handle_mppi_result(report,path,now,fresh)
                         elif not report['success'] or path is None or len(path)<2:
                             if self.future_tail:
                                 self.event('tail_update_rejected',goal_id=self.generation,reason=report.get('error'))
@@ -429,7 +495,9 @@ def main():
                 except Exception as error:
                     self.event('planning_error',error=str(error))
                     if ready and active and self.future_goal_id==self.generation and (not self.future_tail or isinstance(error,FrozenPrefixInvalid)):
-                        self.fallback(str(error),now,replan_from_base=isinstance(error,FrozenPrefixInvalid))
+                        if mppi and fresh and self.future_cloud_key!=self.cloud['key']:
+                            self.retry_mppi_snapshot(now)
+                        else:self.fallback(str(error),now,replan_from_base=isinstance(error,FrozenPrefixInvalid))
             if ready and active:
                 errors=self.goal_errors(now)
                 if errors['inside']:
@@ -444,7 +512,7 @@ def main():
                                        arrival_errors=errors)
                             self.cancel_goal('arrived')
                     else:self.arrival_since=None
-                elif args.backend=='light' and self.phase=='settling_goal':
+                elif rolling and self.phase=='settling_goal':
                     self.arrival_since=None
                     if self.accepted:self.phase='following_astar'
                     elif self.published_wall is None or now-self.published_wall>=1.:
@@ -456,20 +524,28 @@ def main():
                     self.hold=False
                     self.phase='following_astar' if self.source=='astar' else 'following_goal'
                     self.arrival_since=None
-                    if (args.backend=='light' and active and self.rolling_ready and self.future is None and
+                    if (rolling and active and (self.rolling_ready or mppi) and self.future is None and
                             not self.pending and not self.awaiting_reference_ack and fresh and
                             now-self.last_query_wall>=1./args.light_update_hz):
                         self.pending=True;self.continuations+=1
                         self.event('rolling_reference_refresh',goal_id=self.generation,update=self.continuations)
-                    if args.backend=='light' and (not fresh or
+                    if rolling and (not fresh or
                             (self.route is not None and np.linalg.norm(self.body-self.route[-1])<.2)):
                         self.hold=True;self.phase='waiting_reference_update'
+                if mppi and active and not fresh and self.route is not None:
+                    self.fallback('Cost unavailable or stale for this goal',now)
+                    self.blocked_key=None;active=False
+                if (mppi and active and self.accepted and self.last_verified_wall is not None
+                        and now-self.last_verified_wall>=2.5):
+                    self.fallback('Latest MPPI support verification expired',now,replan_from_base=True)
+                    active=False
                 if active and now-self.started_wall>120.:
                     self.hold=True;self.phase='execution_timeout';active=False;self.event('execution_timeout')
                 if active and self.pending and self.future is None and now>=self.next_retry_wall:
                     self.pending=False
                     if not fresh:
                         self.fallback('Cost unavailable or stale for this goal',now)
+                        if mppi:self.blocked_key=None
                     else:
                         self.start_goal_query(now)
             if now-self.last_hold>=.2:
@@ -479,18 +555,25 @@ def main():
 
         def start_goal_query(self,now):
             self.attempt+=1;self.future_goal_id=self.generation
+            self.future_cloud_key=self.cloud['key']
             self.last_query_wall=now;self.future_tail=False
             ground=float(self.body[2]-args.bridge_body_height)
             request=dict(id=self.generation,body_endpoints=np.array([self.body.copy(),self.goal.copy()]),
                          body_reference_height_m=args.bridge_body_height,
                          start_source='TF world<-base at planning snapshot',base_transform_stamp_ns=self.tf_stamp)
-            if args.backend=='light' and self.accepted and self.route_generation==self.generation:
+            if rolling and self.accepted and self.route_generation==self.generation:
+                if mppi:
+                    points,arc,progress,remaining,distance=remaining_reference(self.route,self.body)
+                    approaching_anchor=(self.last_report.get('blind_start',False) and progress<=.1 and distance<=1.)
+                    if remaining>1e-6 and (distance<=.5 or approaching_anchor):
+                        at_base=np.array([np.interp(progress,arc,axis) for axis in points.T])
+                        request['previous_remaining_body']=np.vstack((at_base,points[arc>progress+1e-9]))
                 try:
                     prefix,detail=rolling_prefix(self.route,self.body,args.light_keep_fraction)
                     request.update(frozen_prefix_body=prefix.tolist(),rolling=detail)
                     self.future_tail=True
                 except ValueError:
-                    if not light_refresh_due(self.route,self.body,self.goal,now-self.published_wall):return
+                    if not mppi and not light_refresh_due(self.route,self.body,self.goal,now-self.published_wall):return
             self.event('planning',goal_id=self.generation,start_frame='base',start=self.body.tolist(),
                        goal=self.goal.tolist(),cloud_key=self.cloud['key'],
                        body_reference_height_m=args.bridge_body_height)
@@ -514,12 +597,32 @@ def main():
                 query_p50_ms=None if not len(times) else float(np.median(times)),
                 query_p95_ms=None if not len(times) else float(np.percentile(times,95)),
                 attempts=self.attempt,local_trajectories=len(self.trajectories),base_transform_stamp_ns=self.tf_stamp)
-            if args.backend=='light':value.update(backend='light',cost_integration='local_candidate_reference',
+            if rolling:value.update(backend=args.backend,cost_integration='local_candidate_reference',
                 refresh_mode='rolling_far_tail',refresh_hz=args.light_update_hz,keep_fraction=args.light_keep_fraction,
                 segment_continuations=self.continuations,awaiting_reference_ack=self.awaiting_reference_ack,
                 recovery_queries=self.recovery_queries,blocked_cloud_key=self.blocked_key,
                 last_candidates=None if self.last_report is None else self.last_report['candidate_metrics'],
                 last_selected=None if self.last_report is None else {k:v for k,v in self.last_report['candidates'][0].items() if k!='body_xyz'})
+            if mppi and self.last_evaluation is not None:
+                report=self.last_evaluation
+                stage_times={}
+                for label, samples in (
+                        ('build', [1000*r['graph_prepare_s'] for r in self.records if not r['graph_cache_hit']]),
+                        ('cached_query', [1000*r['elapsed_before_report_s'] for r in self.records if r['graph_cache_hit']]),
+                        ('rollout', [1000*r['rollout_s'] for r in self.records]),
+                        ('verification', [1000*r['verification_s'] for r in self.records]),
+                        ('cost_to_path', self.mppi_handoff_ms)):
+                    if samples:
+                        median, high=np.percentile(samples,[50,95])
+                        stage_times[label]=dict(p50_ms=float(median),p95_ms=float(high),count=len(samples))
+                value.update(first_blocked_xyz=report.get('first_blocked_xyz'),mppi_stop_reason=report['reason'],
+                    mppi_cached_map=report['graph_cache_hit'],mppi_build_ms=1000*report['graph_prepare_s'],
+                    mppi_start_snap_m=report.get('start_snap_distance_m'),
+                    mppi_start_degree=report.get('start_degree'),
+                    mppi_recovered_isolated_start=report.get('recovered_isolated_start',False),
+                    mppi_verified_support_m=None if not report['candidates'] else report['candidates'][0]['length_m'],
+                    mppi_snapshot_key=report['cloud_key'],mppi_stages=report['candidate_metrics'],
+                    mppi_latency=stage_times)
             atomic_json(args.output/'status.json',value);self.status_pub.publish(String(data=json.dumps(value)));self.last_status=now
             atomic_json(args.output/'execution.json',dict(phase=self.phase,events=self.events,trajectories=self.trajectories))
 
@@ -527,7 +630,8 @@ def main():
         def close(self):
             self.hold=True
             if rclpy.ok():self.hold_pub.publish(Bool(data=True))
-            self.pool.shutdown(wait=True);self.engine.planner.close()
+            self.pool.shutdown(wait=True)
+            self.engine.planner.close()
             atomic_json(args.output/'odometry.json',self.odometry);self.event('closed_and_held')
             atomic_json(args.output/'execution.json',dict(phase=self.phase,events=self.events,trajectories=self.trajectories))
 

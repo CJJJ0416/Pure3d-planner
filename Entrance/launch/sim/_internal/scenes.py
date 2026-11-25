@@ -38,7 +38,8 @@ def scene_names():
 
 def default_scene():
     # 环境变量优先于 startup.yaml，兼容原有的场景选择习惯。
-    return os.environ.get('PURE3D_SIM_SCENE') or settings()['default_scene']
+    selected = os.environ.get('PURE3D_SIM_SCENE')
+    return selected if selected in scene_names() else settings()['default_scene']
 
 
 def read_scene(name):
@@ -79,7 +80,7 @@ def validate_arguments(arguments):
     if unknown:
         raise ValueError('未知启动参数：' + ', '.join(sorted(unknown)))
     # 枚举型参数：规划器、推理设备、飞行模式与 cost 后端。
-    choices = {'planner': ('scan', 'ego', 'None'), 'device': ('cpu', 'cuda'),
+    choices = {'planner': ('scan', 'ego', 'costnav-mppi', 'None'), 'device': ('cpu', 'cuda'),
                'flight_type': ('1', '2', '3', '4'),
                'cost_planner_backend': ('light', 'light_scan', 'astar')}
     for key, values in choices.items():
@@ -94,8 +95,8 @@ def validate_arguments(arguments):
         if arguments.get(key, '') != '' and not math.isfinite(float(arguments[key])):
             raise ValueError(f'{key} 必须为有限数值')
     # 模式 4 依赖 SCAN 的 cost 参考，必须与 scan 规划器组合。
-    if str(arguments.get('flight_type')) == '4' and arguments.get('planner') != 'scan':
-        raise ValueError('flight_type:=4 要求 planner:=scan')
+    if str(arguments.get('flight_type')) == '4' and arguments.get('planner') not in ('scan','costnav-mppi'):
+        raise ValueError('flight_type:=4 要求 planner:=scan 或 costnav-mppi')
 
 
 def scene_plan(name, overrides=None, *, assets=None, prepare=False):
@@ -136,7 +137,10 @@ def scene_plan(name, overrides=None, *, assets=None, prepare=False):
         arguments.update({key: str(cfg['spawn'][key]) for key in POSE_KEYS})
     elif kind == 'terrain':
         # terrain 场景：可由源 OBJ 现场导出（prepare=true），也可直接复用导出目录。
-        output = resolve_path(terrain_dir or os.environ.get('PURE3D_TERRAIN_OUTPUT') or cfg['output'], assets)
+        # Only terrain-gentle is deployed. Stale shell overrides must not reload the deleted terrain.
+        output = resolve_path(cfg['output'], assets)
+        if terrain_dir and resolve_path(terrain_dir, assets) != output:
+            raise ValueError('Only the configured terrain-gentle export is supported')
         if cfg.get('prepare'):
             # 导出前检查源场景完整性；dry_run 时只把命令写入报告，不执行导出。
             source = resolve_path(os.environ.get('PURE3D_TERRAIN_SCENE') or cfg['source'], assets)
@@ -152,6 +156,8 @@ def scene_plan(name, overrides=None, *, assets=None, prepare=False):
             require_files(output / name for name in ('terrain.world', 'terrain.stl', 'spawn.json'))
             spawn = json.loads((output / 'spawn.json').read_text())
             arguments.update({key: str(spawn[key]) for key in POSE_KEYS})
+        if 'spawn' in cfg:
+            arguments.update({key: str(cfg['spawn'][key]) for key in POSE_KEYS})
         report['terrain_dir'] = str(output)
     else:
         raise ValueError(f'未知场景类型：{kind}')

@@ -1,0 +1,33 @@
+# 在线 CostNav-MPC。坐标轴 Z 沿重力反向，底盘只接收 vx、vy、omega_z。
+costnav_mpc_planner:
+  ros__parameters:
+    goal.tolerance_m: 0.23
+    goal.stop_hold_s: 0.5
+    goal.stop_command_speed_mps: 0.03
+    goal.stop_command_yaw_rate_rad_s: 0.05
+    goal.stop_odom_speed_mps: 0.12
+    goal.stop_odom_yaw_rate_rad_s: 0.12
+
+    mpc.horizon_steps: 20
+    mpc.max_speed_mps: 0.8
+    mpc.max_acceleration_mps2: 0.6
+    mpc.max_jerk_mps3: 3.0
+
+    terrain.cost_limit: 0.8
+    terrain.goal_attach_m: 0.23
+    terrain.start_attach_m: 0.16
+    terrain.odom_height_offset_m: 0.0
+    local.body_height_m: 0.32          # 按 body 原点离地高度配置
+    local.height_weight: 2.0          # 盒外目标的相对 Z 距离权重
+    local.max_neighbor_height_m: 0.25
+    local.support_tolerance_m: 0.08
+    local.max_cost_age_s: 1.8
+    local.start_blind_radius_m: 1.0   # 机身首次接入局部支撑图的半径
+    local.start_height_window_m: 0.12 # 首个支撑点允许的机身参考高度差
+    local.stationary_speed_mps: 0.03   # 停车后重新起步时的 LIO 速度死区
+    local.velocity_feedback_weight: 0.05 # 每轮在已执行速度上融合 LIO 实测速度的比例
+    local.solve_budget_s: 0.075         # 在线优化达到时限后提交已通过检查的候选
+
+    runtime.command_rate_hz: 25.0
+    runtime.replan_interval_s: 0.095
+    runtime.command_timeout_s: 0.4

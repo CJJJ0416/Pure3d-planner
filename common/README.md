@@ -21,11 +21,11 @@ Usage（工作区根目录）：
 ```bash
 source /opt/ros/humble/setup.bash
 ros2 launch Entrance/launch/sim/cost.launch.py model:=tiny rviz:=true
-ros2 launch Entrance/launch/sim/navigation.launch.py --show-args
-./Entrance/shell/total_terminal.sh --scene terrain-prepared --dry-run
+ros2 launch Entrance/launch/offline/navigation.launch.py --show-args
+./Entrance/shell/total_terminal.sh --scene terrain-gentle --dry-run
 ```
 
-[局部 cost](cost/docs/LOCAL_COST.md)、[规划与跟踪](planning/docs/PURE_PATH_FOLLOW.md)、[整图工具](cost/docs/WHOLE_MAP.md)、[bag 工具](bag_tools/docs/BAG_WORKFLOW.md)。
+[通用起点接入](planning/docs/START_ACCESS.md)、[局部 cost](cost/docs/LOCAL_COST.md)、[规划与跟踪](planning/docs/PURE_PATH_FOLLOW.md)、[整图工具](cost/docs/WHOLE_MAP.md)、[bag 工具](bag_tools/docs/BAG_WORKFLOW.md)。
 
 仿真与场景资源位于 [Simulator](../Simulator/README.md)，两套规划器位于 [planner](../planner/README.md)，Filter 和 Traversability 核心组件位于 [utils](../utils/README.md)。
 

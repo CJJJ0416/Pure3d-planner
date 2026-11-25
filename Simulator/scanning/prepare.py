@@ -10,8 +10,7 @@ from scipy.spatial import cKDTree
 from scipy.spatial.transform import Rotation, Slerp
 
 from common.pointcloud_io import read_pcd_xyz, write_pcd
-from utils.Filter.data.boxes import export_boxes, collect_boxes
-from utils.Filter.data.groups import loss_groups
+from .windows import export_boxes, collect_boxes, loss_groups
 from utils.pointcloud import read_json, write_json
 from .training_data import export_reference_windows
 

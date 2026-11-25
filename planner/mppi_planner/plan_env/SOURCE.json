@@ -1,0 +1,19 @@
+{
+  "trajectory_field.py": {
+    "source": "runs/planner/restored_interactive_20261122/later_source/costnav_mpc/geometry/trajectory_field.py",
+    "sha256": "7817d46bb13e3fa071302d3dbdf24b501f6ee250321c553d0d9e60b31e7baed9"
+  },
+  "observed_terrain.py": {
+    "source": "runs/planner/restored_interactive_20261122/later_source/costnav_mpc/geometry/observed_terrain.py",
+    "sha256": "98cee5e9392b7a00aa2b1df27845818ba43e6b8eeb4b37b8fda0724c3e00ff12"
+  },
+  "live_scene.py": {
+    "source": "planner/learning_planner/neupan/offline_flight/prototype.py",
+    "sha256": "cab3386f72b56dc29c828d4a79d27cec59a7c0db90b3a56d58d373698d3954f4",
+    "symbols": [
+      "_project_down",
+      "gravity_projected_cost"
+    ],
+    "policy": "Copy only pure geometry functions. Runtime does not import the offline flight program."
+  }
+}

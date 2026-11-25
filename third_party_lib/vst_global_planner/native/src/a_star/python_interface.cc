@@ -25,6 +25,7 @@ PYBIND11_MODULE(VST_ASTAR_MODULE, m) {
       .def("set_gap_edges", &Astar::SetGapEdges)
       .def("debug", &Astar::Debug)
       .def("get_result_matrix", &Astar::GetResultMatrix)
+      .def("export_directed_graph", &Astar::ExportDirectedGraph)
       .def("get_cost_layer", &Astar::GetCostLayer)
       .def("get_ele_layer", &Astar::GetEleLayer)
       .def("get_visited_set", &Astar::GetVisitedSet);

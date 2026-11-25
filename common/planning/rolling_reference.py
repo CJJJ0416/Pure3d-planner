@@ -23,15 +23,21 @@ def sample_reference(path,spacing=.1):
     return np.column_stack([np.interp(samples,s,p[:,k]) for k in range(3)])
 
 
-def rolling_prefix(route,body,keep_fraction=1./3,spacing=.1):
+def remaining_reference(route, body):
+    """Project in 3D so that overlapping support levels remain distinct."""
     p=np.asarray(route,dtype=float);s=arc_lengths(p);body=np.asarray(body,dtype=float)
-    if not 0<keep_fraction<1:raise ValueError('Invalid frozen fraction')
     delta=np.diff(p,axis=0);length=np.diff(s)
     alpha=np.clip(np.einsum('ij,ij->i',body-p[:-1],delta)/np.maximum(length**2,1e-18),0.,1.)
     points=p[:-1]+alpha[:,None]*delta
     i=int(np.argmin(np.linalg.norm(points-body,axis=1)))
     distance=float(np.linalg.norm(points[i]-body))
     progress=float(s[i]+alpha[i]*length[i]);remaining=float(s[-1]-progress)
+    return p,s,progress,remaining,distance
+
+
+def rolling_prefix(route,body,keep_fraction=1./3,spacing=.1):
+    if not 0<keep_fraction<1:raise ValueError('Invalid frozen fraction')
+    p,s,progress,remaining,distance=remaining_reference(route,body)
     if remaining<.3 or distance>.5:
         raise ValueError('Insufficient remaining reference or robot too far from it')
     end=progress+keep_fraction*remaining

@@ -63,6 +63,8 @@ class SparseSurfacePlanner:
         u32 = np.ctypeslib.ndpointer(dtype=np.uint32, flags='C_CONTIGUOUS')
         self.lib.surface_build.argtypes = [f32, f32, ctypes.c_uint64, f64]
         self.lib.surface_build.restype = ctypes.c_void_p
+        self.lib.surface_build_layers.argtypes = self.lib.surface_build.argtypes
+        self.lib.surface_build_layers.restype = ctypes.c_void_p
         self.lib.surface_error.restype = ctypes.c_char_p
         self.lib.surface_free.argtypes = [ctypes.c_void_p]
         self.lib.surface_sizes.argtypes = [ctypes.c_void_p, u64, f64]
@@ -85,8 +87,7 @@ class SparseSurfacePlanner:
     def __del__(self):
         self.close()
 
-    def load_arrays(self, xyz, cost):
-        started = time.perf_counter()
+    def _build(self, xyz, cost, native_build):
         xyz = np.asarray(xyz)
         cost = np.asarray(cost)
         if xyz.ndim != 2 or xyz.shape[1] != 3 or cost.shape != (len(xyz),) or not len(xyz):
@@ -97,11 +98,24 @@ class SparseSurfacePlanner:
         values = np.ascontiguousarray(cost, dtype=np.float32)
         o, c = self.options, self.config
         parameters = np.array([o.xy_resolution,o.z_resolution,c.dc_input_cost_max,o.max_patch_span,o.slice_dh],dtype=np.float64)
-        self.handle = self.lib.surface_build(local, values, len(local), parameters)
+        self.handle = native_build(local, values, len(local), parameters)
         if not self.handle:
             raise ValueError(self.lib.surface_error().decode())
         counts, timing = np.zeros(15, np.uint64), np.zeros(5)
         self.lib.surface_sizes(self.handle, counts, timing)
+        return counts, timing
+
+    def load_layers(self, xyz, cost):
+        """Extract observed layer samples without constructing an adjacency graph."""
+        counts, _ = self._build(xyz, cost, self.lib.surface_build_layers)
+        patches = np.empty((int(counts[14]), 9), np.float64)
+        self.lib.surface_copy_patches(self.handle, patches)
+        return patches
+
+    def load_arrays(self, xyz, cost):
+        started = time.perf_counter()
+        o, c = self.options, self.config
+        counts, timing = self._build(xyz, cost, self.lib.surface_build)
         full_count, node_count, edge_count = map(int, counts[[3,12,13]])
         full = np.empty((full_count,7), np.float64)
         self.lib.surface_copy_full(self.handle, full)

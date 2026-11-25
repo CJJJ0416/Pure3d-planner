@@ -165,14 +165,15 @@ def main():
 
         own = process_info(os.getpid())
         manifest['processes']['cost_session'] = dict(pid=os.getpid(), start=own['start'])
-        # 外部单项入口为 Entrance/launch/sim/local.launch.py；内部子进程直接复用同一 Python 模块。
+        # 外部单项入口为 Entrance/launch/sim/cost.launch.py；内部子进程直接复用同一 Python 模块。
         command = ['/usr/bin/python3', '-u', '-m', 'common.cost.local', '--config', str(config), '--model',
                    args.model, '--output', str(run/'local')]
         if args.rviz:
             command.append('--rviz')
         spawn('local', command)
         (ROOT/'outputs/entry_local/current_cost_run.txt').write_text(str(run)+'\n')
-        status_print(f'Cost session: {run}\nWaiting for LIO odometry, world TF and /faster_lio/cloud_registered. '
+        status_print(f'Cost session: {run}\nRegistration: {checked["registration_mode"]}; '
+              f'waiting for {checked["odom_topic"]} and {checked["cloud_topic"]}. '
               'Ctrl+C stops this cost session only.')
         last_print = 0.
         while True:

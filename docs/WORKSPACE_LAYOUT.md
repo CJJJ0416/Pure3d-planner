@@ -1,6 +1,6 @@
 # Pure3D 文件架构
 
-更新日期：2026-11-20。根目录：`/home/cjh/Pure3D_ws`。
+更新日期：2026-11-24。根目录：`/home/cjh/Pure3D_ws`。
 
 ```text
 Pure3D_ws/
@@ -9,7 +9,7 @@ Pure3D_ws/
 │   ├── config/              # 场景、LIO、cost、SCAN、导航与 RViz 配置
 │   └── shell/               # 整体启动、构建与内部环境库
 ├── utils/                   # 核心组件与共用工具
-│   ├── Filter/              # 点云保留评分与过滤
+│   ├── Filter/              # 编码前 KNN 杂波过滤与离线对照
 │   ├── Traversability/      # 条件化可通行代价的数据、训练与推理
 │   └── PointTransformerV3/  # 固定版本编码器源码
 ├── common/                  # 原 Entry 拆分后的共用组件
@@ -22,8 +22,16 @@ Pure3D_ws/
 │   └── pointcloud_io/       # PCD/PointCloud2 I/O
 ├── planner/
 │   ├── light_planner/       # 原 planner，表面图/A*/优化与候选选择
-│   └── learning_planner/
-│       └── neupan/          # 本分支学习规划方法，内部按 data/models/training/inference 等分类
+│   ├── mppi_planner/        # 当前最终局部规划方案，按 SCAN 职责分类
+│   │   ├── plan_manage/    # ROS 接口、目标/速度调度、常驻 worker 与资源
+│   │   ├── plan_env/       # 在线分层 cost、可达场与初始盲区接入
+│   │   ├── path_searching/ # 全局弧长前视与空间候选搜索
+│   │   ├── mppi_opt/       # 分组采样优化、风险评分和终点/前缀语义
+│   │   ├── traj_utils/     # 状态坐标变换、执行衔接与绘图
+│   │   ├── scripts/        # 离线评估与接口检查
+│   │   └── test/           # 行为和集成回归
+│   ├── costnav_mpc/         # 独立路线学习、物理图模型与 MPC 控制
+│   └── verification/        # 三个 planner 的独立导入与求解边界检查
 ├── Simulator/               # 仿真、机器人与场景/扫描生成
 │   ├── SCAN-Planner/
 │   ├── quadruped_ros2_control/
@@ -47,6 +55,8 @@ Pure3D_ws/
 
 导航运行入口见 [Entrance](../Entrance/README.md)。各业务模块保留实现代码，导航运行 YAML 统一放在 `Entrance/config/`。
 
+三个 planner 为同级独立组件，各自维护规划、模型和候选实现，运行代码不相互导入或启动。公共地图容器、编译和消息转换位于 common。当前 CostNav-MPPI 的运行方式与目录映射见 [组件说明](../planner/mppi_planner/README.md)。在线主入口是 `planner.mppi_planner.plan_manage.gazebo`，离线工具使用 `planner.mppi_planner.scripts.*`。模型、历史数据和运行结果沿用既有存放目录。
+
 以工程根目录为工作目录，使用分类后的完整模块名。
 
 | 工作 | 入口 |
@@ -63,7 +73,7 @@ Pure3D_ws/
 
 完整命令与环境见 [Traversability 训练流程](../utils/Traversability/docs/TRAINING_WORKFLOW.md)。
 
-Filter 已完成全点评分数据、特征缓存、训练、测试与独立推理。活动入口为 `utils.Filter.data.scoring`、`utils.Filter.data.features`、`utils.Filter.training.train`、`utils.Filter.training.evaluate`、`utils.Filter.inference.predict` 和显式后处理 `utils.Filter.inference.threshold`。命令见 [操作流程](../utils/Filter/docs/TRAINING_WORKFLOW.md)，实测见 [训练档案](../utils/Filter/docs/TRAINING_ARCHIVE_20261112.md)。
+Filter 当前负责 KNN 杂波过滤。实现位于 `utils/Filter/knn.py`，由 `common/cost/local.py` 在 cost 编码前调用；参数位于 `Entrance/config/local_cost.yaml` 的 `knn_filter`。目录内保留几何过滤和离线对照，使用方式见 [Filter 说明](../utils/Filter/README.md)。
 
 
 ## 数据与结果

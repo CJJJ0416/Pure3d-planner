@@ -4,6 +4,7 @@
 # 输入范围：真机同样只取机身周围的局部体素盒。
 input_scope: local_voxel_box
 cloud_topic: /faster_lio/cloud_registered  # Faster-LIO 配准点云
+registration_mode: lio_static            # 真机保持固定 world <- camera_init，不使用仿真真值
 odom_topic: /faster_lio/Odometry           # Faster-LIO 里程计
 body_frame: body
 box_size_m: [6.0, 6.0, 5.0]                # 局部盒子：长、宽、高（米）

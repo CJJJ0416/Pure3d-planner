@@ -1,4 +1,4 @@
-"""Gravity-aligned local bounds maintained from LIO positions."""
+"""Gravity-aligned local bounds maintained from the configured body odometry."""
 import numpy as np
 
 
@@ -17,7 +17,7 @@ class LioBox:
     def update(self, position):
         position = np.asarray(position, dtype=float)
         if position.shape != (3,) or not np.isfinite(position).all():
-            raise ValueError('Expected finite LIO XYZ position')
+            raise ValueError('Expected finite XYZ position')
         index = np.floor(position / self.resolution).astype(np.int64)
         if self.index is not None and np.max(np.abs(index - self.index)) < self.shift_cells:
             return False

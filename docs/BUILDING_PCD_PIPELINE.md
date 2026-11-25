@@ -38,4 +38,4 @@ Filter 的 `keep_score` 描述观测应保留的程度，墙体和不可通行�
 
 ## 使用入口
 
-[Entry](../common/README.md)、[在线启动与耗时](../common/cost/docs/LOCAL_COST.md)、[静态 planner](../planner/light_planner/README.md)、[Cost 训练流程](../utils/Traversability/docs/TRAINING_WORKFLOW.md)、[Filter 流程](../utils/Filter/docs/TRAINING_WORKFLOW.md)、[文件布局](WORKSPACE_LAYOUT.md)。
+[在线组件](../common/README.md)、[在线启动与耗时](../common/cost/docs/LOCAL_COST.md)、[静态 planner](../planner/light_planner/README.md)、[Cost 训练流程](../utils/Traversability/docs/TRAINING_WORKFLOW.md)、[KNN 过滤](../utils/Filter/README.md)、[文件布局](WORKSPACE_LAYOUT.md)。

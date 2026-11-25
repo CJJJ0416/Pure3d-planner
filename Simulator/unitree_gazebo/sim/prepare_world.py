@@ -13,7 +13,7 @@ import struct
 import xml.etree.ElementTree as ET
 
 WORKSPACE = Path(__file__).resolve().parents[3]
-DEFAULT_SCENE = WORKSPACE / 'datasets/simulation/isaac_lio_20261117/scene'
+DEFAULT_SCENE = WORKSPACE / 'datasets/simulation/terrain_gentle_20261124/scene'
 
 
 def read_obj(path):
@@ -168,7 +168,7 @@ def make_world(path, mesh, spawn, ground_z):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--scene', type=Path, default=DEFAULT_SCENE)
-    parser.add_argument('--output', type=Path, default=WORKSPACE / 'datasets/simulation/gazebo_terrain')
+    parser.add_argument('--output', type=Path, default=WORKSPACE / 'datasets/simulation/gazebo_terrain_gentle')
     parser.add_argument('--floor', type=int, default=0)
     parser.add_argument('--clearance', type=float, default=.4, help='Initial base height above the landing, m')
     args = parser.parse_args()

@@ -2,7 +2,7 @@
 import numpy as np
 import trimesh
 
-from wfc_connections import box, wedge, straight_segment
+from wfc_connections import box, wedge, straight_segment, run_for_tread
 
 
 def build_features(cfg, *, return_parts=False):
@@ -27,8 +27,9 @@ def build_features(cfg, *, return_parts=False):
             parts.append(wedge(feature["width_m"], extent, rise, 0))
         elif kind == "step":
             rise = feature["riser_m"] * feature["steps"]
-            run = feature["tread_depth_m"] * (feature["steps"] + 1) + .15
-            mesh, depth = straight_segment(.65 * dx, run, rise, 0, 0, -run / 2, 1,
+            run = (run_for_tread(feature["steps"], feature["tread_depth_m"]) if feature.get("exact_tread_depth")
+                   else feature["tread_depth_m"] * (feature["steps"] + 1) + .15)
+            mesh, depth = straight_segment(feature.get("width_m", .65 * dx), run, rise, 0, 0, -run / 2, 1,
                                            feature["steps"], thickness)
             parts.append(mesh)
         elif kind == "clearance":
@@ -68,7 +69,7 @@ def build_features(cfg, *, return_parts=False):
         if kind == "slope":
             record.update(run_m=extent, rise_m=float(rise))
         elif kind == "step":
-            record.update(actual_tread_depth_m=depth, total_rise_m=rise)
+            record.update(actual_tread_depth_m=depth, total_rise_m=rise, run_m=run)
         records.append(record)
     if return_parts:
         return per_floor, records, components

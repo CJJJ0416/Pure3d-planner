@@ -1,4 +1,4 @@
-"""Filter XYZ windows with complete static references for data diagnostics."""
+"""扫描 XYZ 窗口与完整静态参考；沿用既有采集数据格式做一致性检查。"""
 from pathlib import Path
 import numpy as np
 
@@ -7,7 +7,7 @@ from utils.pointcloud import read_json, write_json
 
 
 def export_reference_windows(folder, attributes, clean, boxes):
-    """Store complete static reference indices on exactly the Filter windows."""
+    """在相同观测窗口保存完整静态参考索引。"""
     indices, cores, offsets, samples = [], [], [0], []
     for row in boxes['windows']:
         low, high = np.array(row['context_lower']), np.array(row['context_upper'])

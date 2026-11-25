@@ -27,4 +27,4 @@ def generate_launch_description():
         ('rviz', 'false', '是否显示局部 cost RViz'),
         ('output', '', '新会话输出目录'),
         ('no_monitor', 'false', '是否关闭耗时监测'),
-    ], flags=('rviz', 'no_monitor',))
+    ], flags=('rviz', 'no_monitor'))

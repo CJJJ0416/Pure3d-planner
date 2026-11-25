@@ -2,7 +2,7 @@
 
 | 组件 | 职责 |
 |---|---|
-| [Filter](Filter/README.md) | 核心点云保留评分、训练、推理与显式过滤 |
+| [Filter](Filter/README.md) | KNN 雷达杂波过滤、上下文缓存和查询行映射 |
 | [Traversability](Traversability/README.md) | 核心条件化可通行代价、教师数据、训练与推理 |
 | `PointTransformerV3/` | 固定版本的 PTv3 编码器源码 |
 | 其余工具模块 | 核心分块、几何、点云处理与编码器封装 |
@@ -10,7 +10,7 @@
 Usage（工作区根目录，使用 Pure3D Python 环境）：
 
 ```bash
-python -m utils.Filter.inference.predict --help
+python -c "from utils.Filter import KNNOptions, LocalKNNFilter"
 python -m utils.Traversability.training.train --help
 python -m utils.Traversability.inference.predict --help
 ```
@@ -26,5 +26,5 @@ python -m utils.Traversability.inference.predict --help
 
 通用 PCD 读写和 ROS 点云转换统一位于 `../common/pointcloud_io/`。
 
-VST 与场景生成工具统一位于 `../common/`。具体任务头和训练循环分别放在 `../Filter/`、`../Reconstruction/`、`../Traversability/`。Filter 与 Traversability 使用相同的分类目录，共用编码器通过坐标、inverse 和点索引传递特征。
+VST 位于 `../third_party_lib/vst_global_planner/`，场景生成位于 `../Simulator/geneator/`。`Filter/` 保存编码前的 KNN 几何过滤，cost 模型与训练循环位于 `Traversability/`。
 

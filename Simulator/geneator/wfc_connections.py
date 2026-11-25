@@ -108,7 +108,7 @@ def build_connection(cfg, spec, *, return_parts=False):
     base = cfg["floor_z_m"][spec["from_floor"]]
     upper = cfg["floor_z_m"][spec["to_floor"]]
     rise, thickness = upper - base, cfg["floor_thickness_m"]
-    landing = .45
+    landing = cfg.get("connection_landing_m", .45)
     inner_length = length - 2 * landing
     stair_width = spec["width_m"]
     body = [box([width, length, thickness], [0, 0, base - thickness / 2])]
@@ -126,19 +126,23 @@ def build_connection(cfg, spec, *, return_parts=False):
     record["sampled_tread_depth_m"] = record.pop("tread_depth_m")
     record["requested_threshold_band"] = spec["threshold_band"]
     kind = spec["kind"]
+    riser_limit = min(spec["target_riser_m"], cfg.get("max_step_height_m", spec["target_riser_m"]))
     if kind == "straight" or (kind == "ramp" and spec["ramp_layout"] == "straight"):
         start = -inner_length / 2
         if kind == "straight":
-            n = int(np.ceil(rise / spec["target_riser_m"]))
+            n = int(np.ceil(rise / riser_limit))
             run = run_for_tread(n, spec["tread_depth_m"]) if spec.get("exact_tread_depth") else inner_length
             mesh, depth = straight_segment(stair_width, run, rise, base, 0, start, 1, n, thickness)
             if inner_length > run + 1e-6:
                 body.append(box([stair_width, inner_length - run, thickness],
                                 [0, start + (run + inner_length) / 2, upper - thickness / 2]))
-            record.update(steps=n, riser_m=rise / n, tread_depth_m=depth)
+            record.update(steps=n, riser_m=rise / n, tread_depth_m=depth, flight_run_m=run)
         else:
             mesh = wedge(stair_width, inner_length, rise, base)
-            record.update(slope_rad=float(np.arctan2(rise, inner_length)))
+            run = inner_length
+            record.update(slope_rad=float(np.arctan2(rise, inner_length)), flight_run_m=run)
+        if cfg.get("require_connection_fit") and run > inner_length + 1e-8:
+            raise ValueError(f'{spec["id"]}: flight exceeds the reserved well')
         body.append(mesh)
         if spec["railings"]:
             rails += flight_rails(stair_width, inner_length, rise, base, 0, start, 1, spec["railing_height_m"])
@@ -147,13 +151,15 @@ def build_connection(cfg, spec, *, return_parts=False):
         turn_y = length / 2 - landing - turn_depth
         available_run = inner_length - turn_depth
         half_rise = rise / 2
-        n = int(np.ceil(half_rise / spec["target_riser_m"]))
+        n = int(np.ceil(half_rise / riser_limit))
         if kind == "ramp":
-            run = available_run
+            run = spec.get("flight_run_m", available_run)
         else:
             run = (run_for_tread(n, spec["tread_depth_m"]) if spec.get("exact_tread_depth")
                    else min(available_run, (n + 1) * spec["tread_depth_m"] + .3))
         gap = .25
+        if cfg.get("require_connection_fit") and (run > available_run + 1e-8 or 2*stair_width+gap > width-2*landing+1e-8):
+            raise ValueError(f'{spec["id"]}: flights do not fit the reserved well')
         flight_x = (stair_width + gap) / 2
         body.append(box([2 * stair_width + gap, turn_depth, thickness],
                         [0, turn_y + turn_depth / 2, base + half_rise - thickness / 2]))
@@ -181,13 +187,16 @@ def build_connection(cfg, spec, *, return_parts=False):
             record.update(slope_rad=float(np.arctan2(half_rise, run)))
         else:
             record.update(steps=2 * n, riser_m=half_rise / n, tread_depth_m=depth)
+        record["flight_run_m"] = run
     else:
         outer = width / 2 - landing - .1
         inner = outer - stair_width
         if "inner_radius_m" in spec:
             inner = spec["inner_radius_m"]
             outer = inner + stair_width
-        n = int(np.ceil(rise / spec["target_riser_m"]))
+        n = int(np.ceil(rise / riser_limit))
+        if cfg.get("require_connection_fit") and (inner <= 0 or outer > min(width,length)/2-landing+1e-8):
+            raise ValueError(f'{spec["id"]}: spiral does not fit the reserved well')
         start_angle, total_angle = -np.pi / 2, spec["turns"] * 2 * np.pi
         angles = np.linspace(start_angle, start_angle + total_angle, n + 1)
         for i in range(n):
@@ -201,9 +210,16 @@ def build_connection(cfg, spec, *, return_parts=False):
         distance = min((width / 2 - landing / 2) / abs(ux),
                        (length / 2 - landing / 2) / abs(uy))
         begin = inner + stair_width * .3
-        connector = box([distance - begin, stair_width, thickness],
-                        [(distance + begin) / 2, 0, upper - thickness / 2])
-        connector.apply_transform(trimesh.transformations.rotation_matrix(exit_angle, [0, 0, 1]))
+        if cfg.get("spiral_exit_last_tread_only"):
+            # A wide rectangular bridge overhangs the penultimate tread after
+            # risers become small. Extend only the final tread's angular sector.
+            connector = annular_tread(begin, distance, angles[-2]-.01, angles[-1]+.01,
+                                      upper, thickness)
+            record['exit_connector'] = 'final tread angular sector'
+        else:
+            connector = box([distance - begin, stair_width, thickness],
+                            [(distance + begin) / 2, 0, upper - thickness / 2])
+            connector.apply_transform(trimesh.transformations.rotation_matrix(exit_angle, [0, 0, 1]))
         body.append(connector)
         if spec["railings"]:
             for radius in [inner, outer]:
@@ -218,6 +234,12 @@ def build_connection(cfg, spec, *, return_parts=False):
         record.update(steps=n, riser_m=rise / n, inner_radius_m=inner, outer_radius_m=outer,
                       total_turn_degrees=360 * spec["turns"],
                       tread_depth_at_mid_radius_m=(inner + outer) / 2 * total_angle / n)
+    if kind == "ramp":
+        record["slope_grade"] = float(np.tan(record["slope_rad"]))
+    else:
+        depth = record.get("tread_depth_m", record.get("tread_depth_at_mid_radius_m"))
+        record["slope_grade"] = float(record["riser_m"] / depth)
+        record["slope_rad"] = float(np.arctan(record["slope_grade"]))
     for mesh in body:
         mesh.visual.face_colors = COLORS[kind]
     for mesh in rails:

@@ -1,0 +1,26 @@
+{
+  "scene": "datasets/simulation/terrain_gentle_20261124/scene",
+  "output": "datasets/simulation/terrain_gentle_future_cost_pilot_20261124",
+  "local_config": "Entrance/config/local_cost.yaml",
+  "model": "tiny",
+  "checkpoint_sha256": "cd6c8dc3114a72a1ae5fbd283fdf54ed12595a21a44a13f26157c40a7cea7c50",
+  "mount_source": "Simulator/quadruped_ros2_control/descriptions/unitree/a1_description/xacro/mid360.xacro",
+  "seed": 821111,
+  "history_s": 2.0,
+  "horizons_s": [0.0, 0.5, 1.0, 1.5],
+  "body_height_m": 0.32,
+  "scan_hz": 10,
+  "rays_per_scan": 10000,
+  "pattern_samples_per_scan": 24000,
+  "pattern": "Simulator/Mid360_imu_sim/scan_mode/mid360.csv",
+  "min_range_m": 0.1,
+  "blind_zone_m": 0.1,
+  "max_range_m": 20.0,
+  "vertical_fov_deg": [-7.0, 52.0],
+  "actions": {
+    "stop": {"velocity_body_mps": [0.0, 0.0, 0.0], "acceleration_mps2": 0.0},
+    "forward": {"velocity_body_mps": [0.3, 0.0, 0.0], "acceleration_mps2": 0.6},
+    "left": {"velocity_body_mps": [0.0, 0.2, 0.0], "acceleration_mps2": 0.4},
+    "right": {"velocity_body_mps": [0.0, -0.2, 0.0], "acceleration_mps2": 0.4}
+  }
+}

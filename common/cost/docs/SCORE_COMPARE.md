@@ -1,7 +1,9 @@
-# 保留双输出的离线对照
+# 历史保存分数与 cost 的离线对照
+
+当前在线方案为 KNN 几何过滤后进行 cost 推理。旧学习式 Filter 已移除；本页保留对已有分数文件和人工分数的离线检查说明。
 
 本文中的对照实验命令依赖本地保留的实验模块，该模块不随源码发布。正式在线入口见 [Entry](../../README.md)。
-真实 KNN 邻域统计、编码前孤立点过滤、完整链路计时和楼梯误删审计见 [KNN_FILTER_COMPARE.md](KNN_FILTER_COMPARE.md)。
+真实 KNN 邻域统计、编码前孤立点过滤、完整链路计时和楼梯误删审计见 [KNN_FILTER_COMPARE.md](../../../utils/Filter/docs/KNN_FILTER_COMPARE.md)。
 
 当前在线 Entry 仍只发布原始 cost。本工具不发布 ROS 消息、不改变在线模型或规划器。
 
@@ -55,11 +57,3 @@ python3 -m common.experiments.score_compare  --cost /absolute/cost.pcd --filter 
 输入 PCD 分别具有 XYZ+trav_cost 与 XYZ+keep_score，或者 NPZ 中分别有 coord、trav_cost/keep_score。要求同一快照、同一坐标系、XYZ 和点序完全一致。不会用最近邻把不同点强行配对。0.8 为示例阈值，报告同时扫 0.2、0.5、0.8、0.95，未利用真值选优。
 
 输出 scores.pcd、scores.npz、comparison.json，保留全部点。NPZ 另有 raw_pass、product_pass、gated_pass，分别对应原始低 cost、乘积低 cost、valid 与原始低 cost 的交集。报告直接统计相乘后跨越 0.5 的点数，这不是误报率。
-
-## 有 Filter 权重时预测保存的完整上下文
-
-```bash
-PYTHONPATH=/home/cjh/Pure3D_ws/utils/PointTransformerV3:/home/cjh/Pure3D_ws  MPLCONFIGDIR=/tmp/entry-score-matplotlib  /home/cjh/miniconda3/envs/pure3d-ptv3/bin/python -m common.experiments.score_compare  --snapshot /home/cjh/Pure3D_ws/datasets/fixtures/entry/stable_context_snapshot  --filter-checkpoint /absolute/filter_best.pt  --keep-threshold 0.8 --frame world --plot  --output /tmp/entry_real_dual_scores
-```
-
-可指定 --expected-filter-sha256。snapshot 需要 context_xyz.npy、query_xyz.npy、stable_cost.npy。Filter 用自身 checkpoint 的编码器和完整上下文打分，再通过精确 XYZ 索引恢复 ROI 查询点序。这是独立离线模型对照，不声称已有单编码器在线双头。缺少权重时直接报错，不自动生成模拟分数。

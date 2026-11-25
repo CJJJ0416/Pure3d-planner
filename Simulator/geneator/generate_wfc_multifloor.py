@@ -55,7 +55,8 @@ def tile_library(cfg):
     parts += generate_platforms("terrace", dim, max_h=relief, weight=weights["terrace"], enable_wall=False, seed=seed)
     parts += generate_stair_parts(
         "steps", dim, total_height=relief, step_height=cfg.get("small_step_height_m", .16),
-        array_shape=[12, 12], depth_num=2, enable_wall=False, weight=weights["steps"], seed=seed,
+        array_shape=cfg.get("small_step_array_shape", [12, 12]), depth_num=2,
+        enable_wall=False, weight=weights["steps"], seed=seed,
     )
     parts += generate_ramp_parts(
         "ramp", dim, total_height=relief, array_shape=[16, 16], weight=weights["ramp"], seed=seed,
@@ -228,6 +229,7 @@ def main():
     parser.add_argument("--seed", type=int)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--cache-dir", type=Path, help="Directory for this generation's WFC mesh cache.")
+    parser.add_argument("--resolved", action="store_true", help="Use resolved geometry/layout without resampling domain randomization.")
     args = parser.parse_args()
     if args.cache_dir is not None:
         upstream_utils.CACHE_DIR = str(args.cache_dir.resolve())
@@ -240,7 +242,7 @@ def main():
         cfg["seed"] = args.seed
         if "output_root" not in cfg:
             cfg["output"] = f"datasets/wfc_multifloor_v1/scene_{args.seed}"
-    if "domain_randomization" in cfg:
+    if "domain_randomization" in cfg and not args.resolved:
         cfg = sample_scene(cfg)
     if args.output:
         cfg["output"] = str(args.output)

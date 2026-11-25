@@ -1,8 +1,25 @@
 # WFC 粗糙多层环境
 
-Filter 数据复用同一 WFC 模板，在 `filter_wfc.py` 中加入带门洞与顶板的走廊，并通过 `filter_components.py` 保留面片的语义、实例和目标角色。D0、D1 入口、连续拖影与 PCD 产物见 [Filter 数据准备](../../utils/Filter/docs/DATA_PREPARATION.md)。
+采集场景复用同一 WFC 模板，在 `filter_wfc.py` 中加入带门洞与顶板的走廊，并通过 `filter_components.py` 保留面片的语义、实例和目标角色。逐点扫描、参考标签和窗口导出见 [扫描流程](../scanning/README.md)；当前 [Filter](../../utils/Filter/README.md) 使用 KNN 几何统计过滤观测点。
 
 当前入口为 generate_wfc_multifloor.py，默认配置为 wfc_capability_dr.json。旧的固定三层样例配置 wfc_multifloor.json 保留。
+
+## 大 terrain 的缓梯变体
+
+保留 seed `20261109`、三层高度和原楼梯井所在网格，生成 `terrain-gentle`。层间直梯、折返梯、旋梯和斜坡的坡度 `升高/水平距离` 变为原来的 **50%**。梯宽为原来的 **1.5 倍**，层间台阶实际为 **9.54–9.87 cm**。楼层内的 WFC 小台阶和独立台阶案例也限制在 **10 cm** 以内。
+
+为容纳加长梯段，模块的 XY 间距扩大至原来的 2 倍，装配尺寸从约 **24.24×26.67 m** 变为 **48.48×53.33 m**。Z、楼板厚度和栏杆高度保持米制原值。楼板、井口与平台同步重新生成。旋梯出口采用最后一级踏面的角扇区连接，避免加宽出口盖住前一级踏面。
+
+```bash
+OPENBLAS_NUM_THREADS=1 /home/cjh/miniconda3/envs/pure3d-ptv3/bin/python \
+  Simulator/geneator/generate_gentle_terrain.py
+
+./Entrance/shell/total_terminal.sh --scene terrain-gentle --planner costnav-mppi --flight-type 4
+```
+
+源网格、原生生成配置、逐连接尺寸对比图和 Mesh 探针验收保存在 `datasets/simulation/terrain_gentle_20261124/scene/`。Gazebo 文件位于 `datasets/simulation/gazebo_terrain_gentle/`，场景入口为 `Entrance/config/scenes/terrain-gentle.yaml`。现有 `terrain-prepared` 仍指向原地图。新地图的旧 VST 标签不能复用，本次只生成几何和 Gazebo world。在线 LIO＋cost 使用实时点云。
+
+`generate_wfc_multifloor.py --resolved --config <已解析配置>` 可复现明确给定的楼层和楼梯布局，跳过域随机化的重新采样。
 
 ## 生成方式
 

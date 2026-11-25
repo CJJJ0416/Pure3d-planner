@@ -1,0 +1,2320 @@
+{
+  "seed": 20261109,
+  "config": {
+    "seed": 20261109,
+    "output_root": "datasets/wfc_capability_dr_v2",
+    "rough_grid": 16,
+    "reference_vst": {
+      "interval_min": 0.5,
+      "interval_free": 0.5,
+      "slope_max": 0.4,
+      "step_max": 0.3,
+      "standable_ratio": 0.1,
+      "cost_barrier": 50.0,
+      "safe_margin": 0.5
+    },
+    "support_reference": {
+      "resolution_m": 0.1,
+      "kernel_cells": 7
+    },
+    "domain_randomization": {
+      "area_ratio": 0.4,
+      "floor_count": [
+        3,
+        4
+      ],
+      "grid_rows": [
+        16,
+        18
+      ],
+      "grid_columns": [
+        16,
+        18
+      ],
+      "tile_size_m": [
+        2.2,
+        2.8
+      ],
+      "floor_spacing_m": [
+        2.6,
+        3.8
+      ],
+      "floor_thickness_m": [
+        0.1,
+        0.18
+      ],
+      "roughness_m": [
+        0.04,
+        0.26
+      ],
+      "terrain_relief_m": [
+        0.65,
+        1.2
+      ],
+      "yaw_deg": [
+        0.0,
+        360.0
+      ],
+      "stair_width_m": [
+        0.75,
+        1.5
+      ],
+      "tread_depth_m": [
+        0.22,
+        0.44
+      ],
+      "railing_height_m": [
+        0.8,
+        1.15
+      ],
+      "spiral_turns": [
+        1.0,
+        1.25
+      ],
+      "connection_layout": {
+        "bay_cells_by_kind": {
+          "straight": [
+            3,
+            2
+          ],
+          "switchback": [
+            2,
+            2
+          ],
+          "spiral": [
+            2,
+            2
+          ],
+          "ramp": [
+            3,
+            2
+          ]
+        },
+        "rotations_deg": [
+          0,
+          90,
+          180,
+          270
+        ],
+        "edge_margin_cells": 1,
+        "gap_cells": 0
+      },
+      "feature_cases_per_band": 2,
+      "bands": {
+        "below": [
+          0.55,
+          0.9
+        ],
+        "near": [
+          0.9,
+          1.1
+        ],
+        "above": [
+          1.1,
+          1.5
+        ]
+      }
+    },
+    "output": "datasets/simulation/terrain_gentle_20261124/scene",
+    "shape": [
+      11,
+      10
+    ],
+    "tile_dim_m": [
+      2.4241453578678644,
+      2.4241453578678644,
+      2.0
+    ],
+    "floor_z_m": [
+      0.0,
+      2.764508879518459,
+      5.626966810408035
+    ],
+    "floor_thickness_m": 0.14475454524376702,
+    "roughness_m": 0.10095900861895923,
+    "terrain_relief_m": 0.9887632835865622,
+    "yaw_deg": 332.9461113604365,
+    "small_step_height_m": 0.337664575318132,
+    "tile_weights": {
+      "floor": 0.7395677713463913,
+      "terrace": 0.7344552875314438,
+      "steps": 0.9209589863956729,
+      "ramp": 1.6868946289188624,
+      "rough": 2.5518528223719246
+    },
+    "footprint": {
+      "reference_shape": [
+        17,
+        16
+      ],
+      "reference_tile_m": 2.437477146891275,
+      "reference_area_m2": 1616.0321969198867,
+      "area_m2": 646.4128787679549,
+      "area_ratio": 0.4,
+      "size_xy_m": [
+        24.241453578678644,
+        26.66559893654651
+      ]
+    },
+    "floor_openings": [
+      {
+        "floor": 2,
+        "rows": [
+          5,
+          7
+        ],
+        "columns": [
+          4,
+          7
+        ]
+      }
+    ],
+    "bridges": [
+      {
+        "floor": 2,
+        "row": 5,
+        "columns": [
+          4,
+          7
+        ],
+        "width_cells": 1
+      }
+    ],
+    "top_floor_front_open_rows": 0,
+    "stairs": [
+      {
+        "id": "F0_F1_straight_0",
+        "kind": "straight",
+        "from_floor": 0,
+        "to_floor": 1,
+        "width_m": 1.2352499912718236,
+        "target_riser_m": 0.1980975173088808,
+        "tread_depth_m": 0.4001719695443925,
+        "railings": false,
+        "railing_height_m": 1.1189917380356054,
+        "turns": 1.0,
+        "ramp_layout": "straight",
+        "threshold_band": "below",
+        "bay_rows": [
+          5,
+          7
+        ],
+        "bay_columns": [
+          2,
+          5
+        ],
+        "rotation_deg": 270,
+        "lower_landing_cell": [
+          6,
+          1
+        ],
+        "upper_landing_cell": [
+          6,
+          5
+        ]
+      },
+      {
+        "id": "F0_F1_straight_1",
+        "kind": "straight",
+        "from_floor": 0,
+        "to_floor": 1,
+        "width_m": 0.8705506779098534,
+        "target_riser_m": 0.3076080948287216,
+        "tread_depth_m": 0.3511981821196868,
+        "railings": true,
+        "railing_height_m": 1.1411981234284547,
+        "turns": 1.0,
+        "ramp_layout": "straight",
+        "threshold_band": "near",
+        "bay_rows": [
+          8,
+          10
+        ],
+        "bay_columns": [
+          4,
+          7
+        ],
+        "rotation_deg": 270,
+        "lower_landing_cell": [
+          9,
+          3
+        ],
+        "upper_landing_cell": [
+          9,
+          7
+        ]
+      },
+      {
+        "id": "F0_F1_switchback_2",
+        "kind": "switchback",
+        "from_floor": 0,
+        "to_floor": 1,
+        "width_m": 1.399724639569262,
+        "target_riser_m": 0.4234679678860717,
+        "tread_depth_m": 0.27409352171603174,
+        "railings": true,
+        "railing_height_m": 1.0914645759361739,
+        "turns": 1.25,
+        "ramp_layout": "straight",
+        "threshold_band": "above",
+        "bay_rows": [
+          3,
+          5
+        ],
+        "bay_columns": [
+          3,
+          5
+        ],
+        "rotation_deg": 270,
+        "lower_landing_cell": [
+          3,
+          2
+        ],
+        "upper_landing_cell": [
+          4,
+          2
+        ]
+      },
+      {
+        "id": "F0_F1_spiral_3",
+        "kind": "spiral",
+        "from_floor": 0,
+        "to_floor": 1,
+        "width_m": 1.3500453822810061,
+        "target_riser_m": 0.26385025574608606,
+        "tread_depth_m": 0.275315505267189,
+        "railings": false,
+        "railing_height_m": 1.075132392609618,
+        "turns": 1.25,
+        "ramp_layout": "straight",
+        "threshold_band": "below",
+        "bay_rows": [
+          1,
+          3
+        ],
+        "bay_columns": [
+          5,
+          7
+        ],
+        "rotation_deg": 0,
+        "lower_landing_cell": [
+          3,
+          6
+        ],
+        "upper_landing_cell": [
+          0,
+          6
+        ]
+      },
+      {
+        "id": "F0_F1_ramp_4",
+        "kind": "ramp",
+        "from_floor": 0,
+        "to_floor": 1,
+        "width_m": 0.9754180779888781,
+        "target_riser_m": 0.32438311028122546,
+        "tread_depth_m": 0.2676242799759936,
+        "railings": true,
+        "railing_height_m": 1.0385934521622304,
+        "turns": 1.0,
+        "ramp_layout": "straight",
+        "threshold_band": "near",
+        "bay_rows": [
+          6,
+          8
+        ],
+        "bay_columns": [
+          6,
+          9
+        ],
+        "rotation_deg": 90,
+        "lower_landing_cell": [
+          7,
+          9
+        ],
+        "upper_landing_cell": [
+          7,
+          5
+        ]
+      },
+      {
+        "id": "F1_F2_straight_0",
+        "kind": "straight",
+        "from_floor": 1,
+        "to_floor": 2,
+        "width_m": 1.3109567341085049,
+        "target_riser_m": 0.29309552718466336,
+        "tread_depth_m": 0.2846623392154581,
+        "railings": false,
+        "railing_height_m": 1.118661087110853,
+        "turns": 1.25,
+        "ramp_layout": "switchback",
+        "threshold_band": "near",
+        "bay_rows": [
+          3,
+          5
+        ],
+        "bay_columns": [
+          5,
+          8
+        ],
+        "rotation_deg": 90,
+        "lower_landing_cell": [
+          4,
+          8
+        ],
+        "upper_landing_cell": [
+          4,
+          4
+        ]
+      },
+      {
+        "id": "F1_F2_straight_1",
+        "kind": "straight",
+        "from_floor": 1,
+        "to_floor": 2,
+        "width_m": 1.3746118635644569,
+        "target_riser_m": 0.42363393374490665,
+        "tread_depth_m": 0.2653370965967699,
+        "railings": true,
+        "railing_height_m": 0.9427452498188181,
+        "turns": 1.0,
+        "ramp_layout": "switchback",
+        "threshold_band": "above",
+        "bay_rows": [
+          1,
+          4
+        ],
+        "bay_columns": [
+          1,
+          3
+        ],
+        "rotation_deg": 0,
+        "lower_landing_cell": [
+          4,
+          2
+        ],
+        "upper_landing_cell": [
+          0,
+          2
+        ]
+      },
+      {
+        "id": "F1_F2_switchback_2",
+        "kind": "switchback",
+        "from_floor": 1,
+        "to_floor": 2,
+        "width_m": 1.1139252832763744,
+        "target_riser_m": 0.25039668224235617,
+        "tread_depth_m": 0.40622065883858083,
+        "railings": false,
+        "railing_height_m": 0.9181128562378712,
+        "turns": 1.0,
+        "ramp_layout": "switchback",
+        "threshold_band": "below",
+        "bay_rows": [
+          1,
+          3
+        ],
+        "bay_columns": [
+          3,
+          5
+        ],
+        "rotation_deg": 180,
+        "lower_landing_cell": [
+          0,
+          4
+        ],
+        "upper_landing_cell": [
+          0,
+          3
+        ]
+      },
+      {
+        "id": "F1_F2_spiral_3",
+        "kind": "spiral",
+        "from_floor": 1,
+        "to_floor": 2,
+        "width_m": 1.3304081255993618,
+        "target_riser_m": 0.2797966376514535,
+        "tread_depth_m": 0.3828706924139823,
+        "railings": true,
+        "railing_height_m": 0.8076444214767442,
+        "turns": 1.25,
+        "ramp_layout": "switchback",
+        "threshold_band": "near",
+        "bay_rows": [
+          1,
+          3
+        ],
+        "bay_columns": [
+          7,
+          9
+        ],
+        "rotation_deg": 90,
+        "lower_landing_cell": [
+          2,
+          9
+        ],
+        "upper_landing_cell": [
+          2,
+          6
+        ]
+      },
+      {
+        "id": "F1_F2_ramp_4",
+        "kind": "ramp",
+        "from_floor": 1,
+        "to_floor": 2,
+        "width_m": 1.0017414890852523,
+        "target_riser_m": 0.385750035630312,
+        "tread_depth_m": 0.24675805331848338,
+        "railings": false,
+        "railing_height_m": 1.0872117103183268,
+        "turns": 1.25,
+        "ramp_layout": "switchback",
+        "threshold_band": "above",
+        "bay_rows": [
+          7,
+          9
+        ],
+        "bay_columns": [
+          1,
+          4
+        ],
+        "rotation_deg": 270,
+        "lower_landing_cell": [
+          7,
+          0
+        ],
+        "upper_landing_cell": [
+          8,
+          0
+        ]
+      }
+    ],
+    "connection_placement": "whole-map compact wells, independent rotation, explicit flat landing ports",
+    "capability_features": [
+      {
+        "id": "headroom_below_0",
+        "kind": "headroom",
+        "threshold_band": "below",
+        "floor": 2,
+        "cell": [
+          8,
+          8
+        ],
+        "factor": 0.5680081063658696,
+        "rotation_deg": 0,
+        "clearance_m": 0.2840040531829348,
+        "width_m": 1.261056775455844
+      },
+      {
+        "id": "headroom_below_1",
+        "kind": "headroom",
+        "threshold_band": "below",
+        "floor": 1,
+        "cell": [
+          9,
+          1
+        ],
+        "factor": 0.5987251202604782,
+        "rotation_deg": 180,
+        "clearance_m": 0.2993625601302391,
+        "width_m": 1.2009829017571143
+      },
+      {
+        "id": "headroom_near_0",
+        "kind": "headroom",
+        "threshold_band": "near",
+        "floor": 1,
+        "cell": [
+          4,
+          1
+        ],
+        "factor": 0.9188969494888402,
+        "rotation_deg": 90,
+        "clearance_m": 0.4594484747444201,
+        "width_m": 1.1636896070811553
+      },
+      {
+        "id": "headroom_near_1",
+        "kind": "headroom",
+        "threshold_band": "near",
+        "floor": 2,
+        "cell": [
+          5,
+          2
+        ],
+        "factor": 0.9382921018472179,
+        "rotation_deg": 180,
+        "clearance_m": 0.46914605092360895,
+        "width_m": 1.1733041320137507
+      },
+      {
+        "id": "headroom_above_0",
+        "kind": "headroom",
+        "threshold_band": "above",
+        "floor": 0,
+        "cell": [
+          8,
+          3
+        ],
+        "factor": 1.2876960976221028,
+        "rotation_deg": 0,
+        "clearance_m": 0.6438480488110514,
+        "width_m": 1.219551353057277
+      },
+      {
+        "id": "headroom_above_1",
+        "kind": "headroom",
+        "threshold_band": "above",
+        "floor": 0,
+        "cell": [
+          9,
+          2
+        ],
+        "factor": 1.3533426663311827,
+        "rotation_deg": 270,
+        "clearance_m": 0.6766713331655914,
+        "width_m": 1.0196871471187485
+      },
+      {
+        "id": "slope_below_0",
+        "kind": "slope",
+        "threshold_band": "below",
+        "floor": 2,
+        "cell": [
+          8,
+          5
+        ],
+        "factor": 0.7185847694252733,
+        "rotation_deg": 0,
+        "slope_rad": 0.2874339077701093,
+        "width_m": 0.9054262018264491
+      },
+      {
+        "id": "slope_below_1",
+        "kind": "slope",
+        "threshold_band": "below",
+        "floor": 0,
+        "cell": [
+          5,
+          6
+        ],
+        "factor": 0.6741685748105243,
+        "rotation_deg": 90,
+        "slope_rad": 0.2696674299242097,
+        "width_m": 1.2246963239129203
+      },
+      {
+        "id": "slope_near_0",
+        "kind": "slope",
+        "threshold_band": "near",
+        "floor": 0,
+        "cell": [
+          2,
+          3
+        ],
+        "factor": 0.9295665137361263,
+        "rotation_deg": 0,
+        "slope_rad": 0.37182660549445057,
+        "width_m": 1.5578425710955677
+      },
+      {
+        "id": "slope_near_1",
+        "kind": "slope",
+        "threshold_band": "near",
+        "floor": 2,
+        "cell": [
+          9,
+          4
+        ],
+        "factor": 0.9447335645471916,
+        "rotation_deg": 0,
+        "slope_rad": 0.37789342581887664,
+        "width_m": 0.8442861914936686
+      },
+      {
+        "id": "slope_above_0",
+        "kind": "slope",
+        "threshold_band": "above",
+        "floor": 0,
+        "cell": [
+          4,
+          2
+        ],
+        "factor": 1.1722221417418335,
+        "rotation_deg": 90,
+        "slope_rad": 0.4688888566967334,
+        "width_m": 1.576716377583428
+      },
+      {
+        "id": "slope_above_1",
+        "kind": "slope",
+        "threshold_band": "above",
+        "floor": 2,
+        "cell": [
+          3,
+          4
+        ],
+        "factor": 1.2122332349565554,
+        "rotation_deg": 180,
+        "slope_rad": 0.4848932939826222,
+        "width_m": 1.1750182333516208
+      },
+      {
+        "id": "step_below_0",
+        "kind": "step",
+        "threshold_band": "below",
+        "floor": 0,
+        "cell": [
+          7,
+          1
+        ],
+        "factor": 0.6446582056590734,
+        "rotation_deg": 0,
+        "riser_m": 0.193397461697722,
+        "tread_depth_m": 0.3066540826680595,
+        "steps": 3
+      },
+      {
+        "id": "step_below_1",
+        "kind": "step",
+        "threshold_band": "below",
+        "floor": 2,
+        "cell": [
+          5,
+          1
+        ],
+        "factor": 0.7078906195246824,
+        "rotation_deg": 0,
+        "riser_m": 0.2123671858574047,
+        "tread_depth_m": 0.35698145083129873,
+        "steps": 3
+      },
+      {
+        "id": "step_near_0",
+        "kind": "step",
+        "threshold_band": "near",
+        "floor": 0,
+        "cell": [
+          3,
+          7
+        ],
+        "factor": 1.0923238497409569,
+        "rotation_deg": 90,
+        "riser_m": 0.32769715492228707,
+        "tread_depth_m": 0.4067020383650205,
+        "steps": 3
+      },
+      {
+        "id": "step_near_1",
+        "kind": "step",
+        "threshold_band": "near",
+        "floor": 2,
+        "cell": [
+          7,
+          7
+        ],
+        "factor": 1.065907830941797,
+        "rotation_deg": 90,
+        "riser_m": 0.3197723492825391,
+        "tread_depth_m": 0.3790574581169922,
+        "steps": 3
+      },
+      {
+        "id": "step_above_0",
+        "kind": "step",
+        "threshold_band": "above",
+        "floor": 0,
+        "cell": [
+          1,
+          2
+        ],
+        "factor": 1.4797767711429104,
+        "rotation_deg": 0,
+        "riser_m": 0.4439330313428731,
+        "tread_depth_m": 0.2942346569548682,
+        "steps": 3
+      },
+      {
+        "id": "step_above_1",
+        "kind": "step",
+        "threshold_band": "above",
+        "floor": 0,
+        "cell": [
+          7,
+          4
+        ],
+        "factor": 1.103449565111864,
+        "rotation_deg": 0,
+        "riser_m": 0.3310348695335592,
+        "tread_depth_m": 0.4179793225068543,
+        "steps": 3
+      },
+      {
+        "id": "support_below_0",
+        "kind": "support",
+        "threshold_band": "below",
+        "floor": 2,
+        "cell": [
+          3,
+          3
+        ],
+        "factor": 0.8520781015513412,
+        "rotation_deg": 90,
+        "support_fraction_proxy": 0.08520781015513412,
+        "reference_window_m": 0.7000000000000001,
+        "pad_width_m": 0.20433263805867072,
+        "pit_depth_m": 0.8823302861611582
+      },
+      {
+        "id": "support_below_1",
+        "kind": "support",
+        "threshold_band": "below",
+        "floor": 0,
+        "cell": [
+          4,
+          5
+        ],
+        "factor": 0.7904484067119717,
+        "rotation_deg": 270,
+        "support_fraction_proxy": 0.07904484067119717,
+        "reference_window_m": 0.7000000000000001,
+        "pad_width_m": 0.19680440017663886,
+        "pit_depth_m": 0.7334988075342485
+      },
+      {
+        "id": "support_near_0",
+        "kind": "support",
+        "threshold_band": "near",
+        "floor": 0,
+        "cell": [
+          7,
+          5
+        ],
+        "factor": 1.070488303684633,
+        "rotation_deg": 270,
+        "support_fraction_proxy": 0.10704883036846331,
+        "reference_window_m": 0.7000000000000001,
+        "pad_width_m": 0.22902822289086347,
+        "pit_depth_m": 0.4501303743156892
+      },
+      {
+        "id": "support_near_1",
+        "kind": "support",
+        "threshold_band": "near",
+        "floor": 0,
+        "cell": [
+          4,
+          1
+        ],
+        "factor": 0.9292975590871957,
+        "rotation_deg": 180,
+        "support_fraction_proxy": 0.09292975590871957,
+        "reference_window_m": 0.7000000000000001,
+        "pad_width_m": 0.2133906755115429,
+        "pit_depth_m": 0.4678848775933526
+      },
+      {
+        "id": "support_above_0",
+        "kind": "support",
+        "threshold_band": "above",
+        "floor": 2,
+        "cell": [
+          3,
+          8
+        ],
+        "factor": 1.1634720825650904,
+        "rotation_deg": 90,
+        "support_fraction_proxy": 0.11634720825650904,
+        "reference_window_m": 0.7000000000000001,
+        "pad_width_m": 0.23876794601807302,
+        "pit_depth_m": 0.6594986741294121
+      },
+      {
+        "id": "support_above_1",
+        "kind": "support",
+        "threshold_band": "above",
+        "floor": 0,
+        "cell": [
+          4,
+          6
+        ],
+        "factor": 1.4472847769503665,
+        "rotation_deg": 0,
+        "support_fraction_proxy": 0.14472847769503666,
+        "reference_window_m": 0.7000000000000001,
+        "pad_width_m": 0.2663023733851578,
+        "pit_depth_m": 0.8034979548862377
+      },
+      {
+        "id": "clearance_below_0",
+        "kind": "clearance",
+        "threshold_band": "below",
+        "floor": 2,
+        "cell": [
+          9,
+          3
+        ],
+        "factor": 0.794090769168616,
+        "rotation_deg": 90,
+        "centre_to_wall_m": 0.397045384584308,
+        "passage_width_m": 0.794090769168616,
+        "wall_height_m": 1.3682667564641184
+      },
+      {
+        "id": "clearance_below_1",
+        "kind": "clearance",
+        "threshold_band": "below",
+        "floor": 0,
+        "cell": [
+          1,
+          1
+        ],
+        "factor": 0.8898221467115239,
+        "rotation_deg": 180,
+        "centre_to_wall_m": 0.44491107335576197,
+        "passage_width_m": 0.8898221467115239,
+        "wall_height_m": 0.96840860819921
+      },
+      {
+        "id": "clearance_near_0",
+        "kind": "clearance",
+        "threshold_band": "near",
+        "floor": 0,
+        "cell": [
+          9,
+          1
+        ],
+        "factor": 1.0160518328063914,
+        "rotation_deg": 270,
+        "centre_to_wall_m": 0.5080259164031957,
+        "passage_width_m": 1.0160518328063914,
+        "wall_height_m": 1.1042963141747097
+      },
+      {
+        "id": "clearance_near_1",
+        "kind": "clearance",
+        "threshold_band": "near",
+        "floor": 2,
+        "cell": [
+          9,
+          2
+        ],
+        "factor": 0.964342709510709,
+        "rotation_deg": 90,
+        "centre_to_wall_m": 0.4821713547553545,
+        "passage_width_m": 0.964342709510709,
+        "wall_height_m": 0.8052859167831355
+      },
+      {
+        "id": "clearance_above_0",
+        "kind": "clearance",
+        "threshold_band": "above",
+        "floor": 1,
+        "cell": [
+          5,
+          6
+        ],
+        "factor": 1.2084415438055531,
+        "rotation_deg": 270,
+        "centre_to_wall_m": 0.6042207719027766,
+        "passage_width_m": 1.2084415438055531,
+        "wall_height_m": 1.0441017346500336
+      },
+      {
+        "id": "clearance_above_1",
+        "kind": "clearance",
+        "threshold_band": "above",
+        "floor": 2,
+        "cell": [
+          8,
+          6
+        ],
+        "factor": 1.1483466666917812,
+        "rotation_deg": 0,
+        "centre_to_wall_m": 0.5741733333458906,
+        "passage_width_m": 1.1483466666917812,
+        "wall_height_m": 0.8386310944206422
+      }
+    ],
+    "randomization_seed": 20261109
+  },
+  "stairs": [
+    {
+      "id": "F0_F1_straight_0",
+      "kind": "straight",
+      "from_floor": 0,
+      "to_floor": 1,
+      "width_m": 1.2352499912718236,
+      "target_riser_m": 0.1980975173088808,
+      "railings": false,
+      "railing_height_m": 1.1189917380356054,
+      "turns": 1.0,
+      "ramp_layout": "straight",
+      "threshold_band": "below",
+      "bay_rows": [
+        5,
+        7
+      ],
+      "bay_columns": [
+        2,
+        5
+      ],
+      "rotation_deg": 270,
+      "lower_landing_cell": [
+        6,
+        1
+      ],
+      "upper_landing_cell": [
+        6,
+        5
+      ],
+      "rise_m": 2.764508879518459,
+      "footprint_m": [
+        7.272436073603593,
+        4.848290715735729
+      ],
+      "unrotated_footprint_m": [
+        4.848290715735729,
+        7.272436073603593
+      ],
+      "center_local_xy": [
+        -3.6362180368017967,
+        -1.2120726789339322
+      ],
+      "traversal_directions": [
+        "up",
+        "down"
+      ],
+      "sampled_tread_depth_m": 0.4001719695443925,
+      "requested_threshold_band": "below",
+      "steps": 14,
+      "riser_m": 0.19746491996560422,
+      "tread_depth_m": 0.4048290715735729,
+      "railing_parts": 0,
+      "actual_threshold_factor": 0.6582163998853474,
+      "center_world_xyz": [
+        -3.7896249009818592,
+        0.5744083042914891,
+        0.0
+      ],
+      "rotation_world_deg": 242.94611136043648
+    },
+    {
+      "id": "F0_F1_straight_1",
+      "kind": "straight",
+      "from_floor": 0,
+      "to_floor": 1,
+      "width_m": 0.8705506779098534,
+      "target_riser_m": 0.3076080948287216,
+      "railings": true,
+      "railing_height_m": 1.1411981234284547,
+      "turns": 1.0,
+      "ramp_layout": "straight",
+      "threshold_band": "near",
+      "bay_rows": [
+        8,
+        10
+      ],
+      "bay_columns": [
+        4,
+        7
+      ],
+      "rotation_deg": 270,
+      "lower_landing_cell": [
+        9,
+        3
+      ],
+      "upper_landing_cell": [
+        9,
+        7
+      ],
+      "rise_m": 2.764508879518459,
+      "footprint_m": [
+        7.272436073603593,
+        4.848290715735729
+      ],
+      "unrotated_footprint_m": [
+        4.848290715735729,
+        7.272436073603593
+      ],
+      "center_local_xy": [
+        1.2120726789339322,
+        -8.484508752537526
+      ],
+      "traversal_directions": [
+        "up",
+        "down"
+      ],
+      "sampled_tread_depth_m": 0.3511981821196868,
+      "requested_threshold_band": "near",
+      "steps": 9,
+      "riser_m": 0.3071676532798288,
+      "tread_depth_m": 0.6072436073603593,
+      "railing_parts": 26,
+      "actual_threshold_factor": 1.0238921775994294,
+      "center_world_xyz": [
+        -2.7795482298340204,
+        -8.107411460443496,
+        0.0
+      ],
+      "rotation_world_deg": 242.94611136043648
+    },
+    {
+      "id": "F0_F1_switchback_2",
+      "kind": "switchback",
+      "from_floor": 0,
+      "to_floor": 1,
+      "width_m": 1.399724639569262,
+      "target_riser_m": 0.4234679678860717,
+      "railings": true,
+      "railing_height_m": 1.0914645759361739,
+      "turns": 1.25,
+      "ramp_layout": "straight",
+      "threshold_band": "above",
+      "bay_rows": [
+        3,
+        5
+      ],
+      "bay_columns": [
+        3,
+        5
+      ],
+      "rotation_deg": 270,
+      "lower_landing_cell": [
+        3,
+        2
+      ],
+      "upper_landing_cell": [
+        4,
+        2
+      ],
+      "rise_m": 2.764508879518459,
+      "footprint_m": [
+        4.848290715735729,
+        4.848290715735729
+      ],
+      "unrotated_footprint_m": [
+        4.848290715735729,
+        4.848290715735729
+      ],
+      "center_local_xy": [
+        -2.4241453578678644,
+        3.6362180368017967
+      ],
+      "traversal_directions": [
+        "up",
+        "down"
+      ],
+      "sampled_tread_depth_m": 0.27409352171603174,
+      "requested_threshold_band": "above",
+      "steps": 8,
+      "riser_m": 0.3455636099398074,
+      "tread_depth_m": 0.30068416954442856,
+      "railing_parts": 20,
+      "actual_threshold_factor": 1.151878699799358,
+      "center_world_xyz": [
+        -0.5050383355739196,
+        4.340909882367492,
+        0.0
+      ],
+      "rotation_world_deg": 242.94611136043648
+    },
+    {
+      "id": "F0_F1_spiral_3",
+      "kind": "spiral",
+      "from_floor": 0,
+      "to_floor": 1,
+      "width_m": 1.3500453822810061,
+      "target_riser_m": 0.26385025574608606,
+      "railings": false,
+      "railing_height_m": 1.075132392609618,
+      "turns": 1.25,
+      "ramp_layout": "straight",
+      "threshold_band": "below",
+      "bay_rows": [
+        1,
+        3
+      ],
+      "bay_columns": [
+        5,
+        7
+      ],
+      "rotation_deg": 0,
+      "lower_landing_cell": [
+        3,
+        6
+      ],
+      "upper_landing_cell": [
+        0,
+        6
+      ],
+      "rise_m": 2.764508879518459,
+      "footprint_m": [
+        4.848290715735729,
+        4.848290715735729
+      ],
+      "unrotated_footprint_m": [
+        4.848290715735729,
+        4.848290715735729
+      ],
+      "center_local_xy": [
+        2.4241453578678644,
+        8.484508752537526
+      ],
+      "traversal_directions": [
+        "up",
+        "down"
+      ],
+      "sampled_tread_depth_m": 0.275315505267189,
+      "requested_threshold_band": "below",
+      "steps": 11,
+      "riser_m": 0.2513189890471326,
+      "inner_radius_m": 0.5240999755868583,
+      "outer_radius_m": 1.8741453578678644,
+      "total_turn_degrees": 450.0,
+      "tread_depth_at_mid_radius_m": 0.8561715819417455,
+      "railing_parts": 0,
+      "actual_threshold_factor": 0.8377299634904422,
+      "center_world_xyz": [
+        6.017888149430247,
+        6.453556516286597,
+        0.0
+      ],
+      "rotation_world_deg": 332.9461113604365
+    },
+    {
+      "id": "F0_F1_ramp_4",
+      "kind": "ramp",
+      "from_floor": 0,
+      "to_floor": 1,
+      "width_m": 0.9754180779888781,
+      "target_riser_m": 0.32438311028122546,
+      "railings": true,
+      "railing_height_m": 1.0385934521622304,
+      "turns": 1.0,
+      "ramp_layout": "straight",
+      "threshold_band": "near",
+      "bay_rows": [
+        6,
+        8
+      ],
+      "bay_columns": [
+        6,
+        9
+      ],
+      "rotation_deg": 90,
+      "lower_landing_cell": [
+        7,
+        9
+      ],
+      "upper_landing_cell": [
+        7,
+        5
+      ],
+      "rise_m": 2.764508879518459,
+      "footprint_m": [
+        7.272436073603593,
+        4.848290715735729
+      ],
+      "unrotated_footprint_m": [
+        4.848290715735729,
+        7.272436073603593
+      ],
+      "center_local_xy": [
+        6.060363394669661,
+        -3.6362180368017967
+      ],
+      "traversal_directions": [
+        "up",
+        "down"
+      ],
+      "sampled_tread_depth_m": 0.2676242799759936,
+      "requested_threshold_band": "near",
+      "slope_rad": 0.4093199496139293,
+      "railing_parts": 26,
+      "actual_threshold_factor": 1.0232998740348231,
+      "center_world_xyz": [
+        3.7433782551701467,
+        -5.99476482652439,
+        0.0
+      ],
+      "rotation_world_deg": 62.946111360436475
+    },
+    {
+      "id": "F1_F2_straight_0",
+      "kind": "straight",
+      "from_floor": 1,
+      "to_floor": 2,
+      "width_m": 1.3109567341085049,
+      "target_riser_m": 0.29309552718466336,
+      "railings": false,
+      "railing_height_m": 1.118661087110853,
+      "turns": 1.25,
+      "ramp_layout": "switchback",
+      "threshold_band": "near",
+      "bay_rows": [
+        3,
+        5
+      ],
+      "bay_columns": [
+        5,
+        8
+      ],
+      "rotation_deg": 90,
+      "lower_landing_cell": [
+        4,
+        8
+      ],
+      "upper_landing_cell": [
+        4,
+        4
+      ],
+      "rise_m": 2.862457930889576,
+      "footprint_m": [
+        7.272436073603593,
+        4.848290715735729
+      ],
+      "unrotated_footprint_m": [
+        4.848290715735729,
+        7.272436073603593
+      ],
+      "center_local_xy": [
+        3.6362180368017967,
+        3.6362180368017967
+      ],
+      "traversal_directions": [
+        "up",
+        "down"
+      ],
+      "sampled_tread_depth_m": 0.2846623392154581,
+      "requested_threshold_band": "near",
+      "steps": 10,
+      "riser_m": 0.2862457930889576,
+      "tread_depth_m": 0.5520396430548721,
+      "railing_parts": 0,
+      "actual_threshold_factor": 0.9541526436298586,
+      "center_world_xyz": [
+        4.892194863753124,
+        1.5844849754393286,
+        2.764508879518459
+      ],
+      "rotation_world_deg": 62.946111360436475
+    },
+    {
+      "id": "F1_F2_straight_1",
+      "kind": "straight",
+      "from_floor": 1,
+      "to_floor": 2,
+      "width_m": 1.3746118635644569,
+      "target_riser_m": 0.42363393374490665,
+      "railings": true,
+      "railing_height_m": 0.9427452498188181,
+      "turns": 1.0,
+      "ramp_layout": "switchback",
+      "threshold_band": "above",
+      "bay_rows": [
+        1,
+        4
+      ],
+      "bay_columns": [
+        1,
+        3
+      ],
+      "rotation_deg": 0,
+      "lower_landing_cell": [
+        4,
+        2
+      ],
+      "upper_landing_cell": [
+        0,
+        2
+      ],
+      "rise_m": 2.862457930889576,
+      "footprint_m": [
+        4.848290715735729,
+        7.272436073603593
+      ],
+      "unrotated_footprint_m": [
+        4.848290715735729,
+        7.272436073603593
+      ],
+      "center_local_xy": [
+        -7.272436073603593,
+        7.272436073603593
+      ],
+      "traversal_directions": [
+        "up",
+        "down"
+      ],
+      "sampled_tread_depth_m": 0.2653370965967699,
+      "requested_threshold_band": "above",
+      "steps": 7,
+      "riser_m": 0.4089225615556537,
+      "tread_depth_m": 0.7590545092004491,
+      "railing_parts": 26,
+      "actual_threshold_factor": 1.3630752051855124,
+      "center_world_xyz": [
+        -3.1689699508786573,
+        9.784389727506248,
+        2.764508879518459
+      ],
+      "rotation_world_deg": 332.9461113604365
+    },
+    {
+      "id": "F1_F2_switchback_2",
+      "kind": "switchback",
+      "from_floor": 1,
+      "to_floor": 2,
+      "width_m": 1.1139252832763744,
+      "target_riser_m": 0.25039668224235617,
+      "railings": false,
+      "railing_height_m": 0.9181128562378712,
+      "turns": 1.0,
+      "ramp_layout": "switchback",
+      "threshold_band": "below",
+      "bay_rows": [
+        1,
+        3
+      ],
+      "bay_columns": [
+        3,
+        5
+      ],
+      "rotation_deg": 180,
+      "lower_landing_cell": [
+        0,
+        4
+      ],
+      "upper_landing_cell": [
+        0,
+        3
+      ],
+      "rise_m": 2.862457930889576,
+      "footprint_m": [
+        4.848290715735729,
+        4.848290715735729
+      ],
+      "unrotated_footprint_m": [
+        4.848290715735729,
+        4.848290715735729
+      ],
+      "center_local_xy": [
+        -2.4241453578678644,
+        8.484508752537526
+      ],
+      "traversal_directions": [
+        "up",
+        "down"
+      ],
+      "sampled_tread_depth_m": 0.40622065883858083,
+      "requested_threshold_band": "below",
+      "steps": 12,
+      "riser_m": 0.23853816090746469,
+      "tread_depth_m": 0.36441841274477416,
+      "railing_parts": 0,
+      "actual_threshold_factor": 0.7951272030248823,
+      "center_world_xyz": [
+        1.7001015899686114,
+        8.658696441829129,
+        2.764508879518459
+      ],
+      "rotation_world_deg": 152.94611136043648
+    },
+    {
+      "id": "F1_F2_spiral_3",
+      "kind": "spiral",
+      "from_floor": 1,
+      "to_floor": 2,
+      "width_m": 1.3304081255993618,
+      "target_riser_m": 0.2797966376514535,
+      "railings": true,
+      "railing_height_m": 0.8076444214767442,
+      "turns": 1.25,
+      "ramp_layout": "switchback",
+      "threshold_band": "below",
+      "bay_rows": [
+        1,
+        3
+      ],
+      "bay_columns": [
+        7,
+        9
+      ],
+      "rotation_deg": 90,
+      "lower_landing_cell": [
+        2,
+        9
+      ],
+      "upper_landing_cell": [
+        2,
+        6
+      ],
+      "rise_m": 2.862457930889576,
+      "footprint_m": [
+        4.848290715735729,
+        4.848290715735729
+      ],
+      "unrotated_footprint_m": [
+        4.848290715735729,
+        4.848290715735729
+      ],
+      "center_local_xy": [
+        7.272436073603593,
+        8.484508752537526
+      ],
+      "traversal_directions": [
+        "up",
+        "down"
+      ],
+      "sampled_tread_depth_m": 0.3828706924139823,
+      "requested_threshold_band": "near",
+      "steps": 11,
+      "riser_m": 0.26022344826268873,
+      "inner_radius_m": 0.5437372322685026,
+      "outer_radius_m": 1.8741453578678644,
+      "total_turn_degrees": 450.0,
+      "tread_depth_at_mid_radius_m": 0.8631820661835309,
+      "railing_parts": 32,
+      "actual_threshold_factor": 0.8674114942089625,
+      "center_world_xyz": [
+        10.335674708891883,
+        4.248416590744067,
+        2.764508879518459
+      ],
+      "rotation_world_deg": 62.946111360436475
+    },
+    {
+      "id": "F1_F2_ramp_4",
+      "kind": "ramp",
+      "from_floor": 1,
+      "to_floor": 2,
+      "width_m": 1.0017414890852523,
+      "target_riser_m": 0.385750035630312,
+      "railings": false,
+      "railing_height_m": 1.0872117103183268,
+      "turns": 1.25,
+      "ramp_layout": "switchback",
+      "threshold_band": "below",
+      "bay_rows": [
+        7,
+        9
+      ],
+      "bay_columns": [
+        1,
+        4
+      ],
+      "rotation_deg": 270,
+      "lower_landing_cell": [
+        7,
+        0
+      ],
+      "upper_landing_cell": [
+        8,
+        0
+      ],
+      "rise_m": 2.862457930889576,
+      "footprint_m": [
+        7.272436073603593,
+        4.848290715735729
+      ],
+      "unrotated_footprint_m": [
+        4.848290715735729,
+        7.272436073603593
+      ],
+      "center_local_xy": [
+        -6.060363394669661,
+        -6.060363394669661
+      ],
+      "traversal_directions": [
+        "up",
+        "down"
+      ],
+      "sampled_tread_depth_m": 0.24675805331848338,
+      "requested_threshold_band": "above",
+      "slope_rad": 0.2604361542710538,
+      "railing_parts": 0,
+      "actual_threshold_factor": 0.6510903856776346,
+      "center_world_xyz": [
+        -8.153658106255207,
+        -2.6408082923988814,
+        2.764508879518459
+      ],
+      "rotation_world_deg": 242.94611136043648
+    }
+  ],
+  "capability_features": [
+    {
+      "id": "headroom_below_0",
+      "kind": "headroom",
+      "threshold_band": "below",
+      "floor": 2,
+      "cell": [
+        8,
+        8
+      ],
+      "factor": 0.5680081063658696,
+      "rotation_deg": 0,
+      "clearance_m": 0.2840040531829348,
+      "width_m": 1.261056775455844,
+      "center_local_xyz": [
+        8.484508752537526,
+        -7.272436073603593,
+        5.626966810408035
+      ],
+      "center_world_xyz": [
+        4.248416590744067,
+        -10.335674708891883,
+        5.626966810408035
+      ]
+    },
+    {
+      "id": "headroom_below_1",
+      "kind": "headroom",
+      "threshold_band": "below",
+      "floor": 1,
+      "cell": [
+        9,
+        1
+      ],
+      "factor": 0.5987251202604782,
+      "rotation_deg": 180,
+      "clearance_m": 0.2993625601302391,
+      "width_m": 1.2009829017571143,
+      "center_local_xyz": [
+        -8.484508752537526,
+        -9.696581431471458,
+        2.764508879518459
+      ],
+      "center_world_xyz": [
+        -11.966406330142924,
+        -4.776578249223841,
+        2.764508879518459
+      ]
+    },
+    {
+      "id": "headroom_near_0",
+      "kind": "headroom",
+      "threshold_band": "near",
+      "floor": 1,
+      "cell": [
+        4,
+        1
+      ],
+      "factor": 0.9188969494888402,
+      "rotation_deg": 90,
+      "clearance_m": 0.4594484747444201,
+      "width_m": 1.1636896070811553,
+      "center_local_xyz": [
+        -8.484508752537526,
+        2.4241453578678644,
+        2.764508879518459
+      ],
+      "center_world_xyz": [
+        -6.453556516286597,
+        6.017888149430247,
+        2.764508879518459
+      ]
+    },
+    {
+      "id": "headroom_near_1",
+      "kind": "headroom",
+      "threshold_band": "near",
+      "floor": 2,
+      "cell": [
+        5,
+        2
+      ],
+      "factor": 0.9382921018472179,
+      "rotation_deg": 180,
+      "clearance_m": 0.46914605092360895,
+      "width_m": 1.1733041320137507,
+      "center_local_xyz": [
+        -6.060363394669661,
+        0.0,
+        5.626966810408035
+      ],
+      "center_world_xyz": [
+        -5.397233199327045,
+        2.756424906928163,
+        5.626966810408035
+      ]
+    },
+    {
+      "id": "headroom_above_0",
+      "kind": "headroom",
+      "threshold_band": "above",
+      "floor": 0,
+      "cell": [
+        8,
+        3
+      ],
+      "factor": 1.2876960976221028,
+      "rotation_deg": 0,
+      "clearance_m": 0.6438480488110514,
+      "width_m": 1.219551353057277,
+      "center_local_xyz": [
+        -3.6362180368017967,
+        -7.272436073603593,
+        0.0
+      ],
+      "center_world_xyz": [
+        -6.5460498079100224,
+        -4.822824895035556,
+        0.0
+      ]
+    },
+    {
+      "id": "headroom_above_1",
+      "kind": "headroom",
+      "threshold_band": "above",
+      "floor": 0,
+      "cell": [
+        9,
+        2
+      ],
+      "factor": 1.3533426663311827,
+      "rotation_deg": 270,
+      "clearance_m": 0.6766713331655914,
+      "width_m": 1.0196871471187485,
+      "center_local_xyz": [
+        -6.060363394669661,
+        -9.696581431471458,
+        0.0
+      ],
+      "center_world_xyz": [
+        -9.807513050412105,
+        -5.879148211995107,
+        0.0
+      ]
+    },
+    {
+      "id": "slope_below_0",
+      "kind": "slope",
+      "threshold_band": "below",
+      "floor": 2,
+      "cell": [
+        8,
+        5
+      ],
+      "factor": 0.7185847694252733,
+      "rotation_deg": 0,
+      "slope_rad": 0.2874339077701093,
+      "width_m": 0.9054262018264491,
+      "center_local_xyz": [
+        1.2120726789339322,
+        -7.272436073603593,
+        5.626966810408035
+      ],
+      "run_m": 1.8181090184008983,
+      "rise_m": 0.5374699617320492,
+      "center_world_xyz": [
+        -2.2282632484483873,
+        -7.027964820578086,
+        5.626966810408035
+      ]
+    },
+    {
+      "id": "slope_below_1",
+      "kind": "slope",
+      "threshold_band": "below",
+      "floor": 0,
+      "cell": [
+        5,
+        6
+      ],
+      "factor": 0.6741685748105243,
+      "rotation_deg": 90,
+      "slope_rad": 0.2696674299242097,
+      "width_m": 1.2246963239129203,
+      "center_local_xyz": [
+        3.6362180368017967,
+        0.0,
+        0.0
+      ],
+      "run_m": 1.8181090184008983,
+      "rise_m": 0.5025255608787141,
+      "center_world_xyz": [
+        3.2383399195962266,
+        -1.653854944156898,
+        0.0
+      ]
+    },
+    {
+      "id": "slope_near_0",
+      "kind": "slope",
+      "threshold_band": "near",
+      "floor": 0,
+      "cell": [
+        2,
+        3
+      ],
+      "factor": 0.9295665137361263,
+      "rotation_deg": 0,
+      "slope_rad": 0.37182660549445057,
+      "width_m": 1.5578425710955677,
+      "center_local_xyz": [
+        -3.6362180368017967,
+        7.272436073603593,
+        0.0
+      ],
+      "run_m": 1.8181090184008983,
+      "rise_m": 0.709000792192225,
+      "center_world_xyz": [
+        0.06936996871756929,
+        8.13053478334935,
+        0.0
+      ]
+    },
+    {
+      "id": "slope_near_1",
+      "kind": "slope",
+      "threshold_band": "near",
+      "floor": 2,
+      "cell": [
+        9,
+        4
+      ],
+      "factor": 0.9447335645471916,
+      "rotation_deg": 0,
+      "slope_rad": 0.37789342581887664,
+      "width_m": 0.8442861914936686,
+      "center_local_xyz": [
+        -1.2120726789339322,
+        -9.696581431471458,
+        5.626966810408035
+      ],
+      "run_m": 1.8181090184008983,
+      "rise_m": 0.7217386173790177,
+      "center_world_xyz": [
+        -5.48972649095047,
+        -8.084288137537637,
+        5.626966810408035
+      ]
+    },
+    {
+      "id": "slope_above_0",
+      "kind": "slope",
+      "threshold_band": "above",
+      "floor": 0,
+      "cell": [
+        4,
+        2
+      ],
+      "factor": 1.1722221417418335,
+      "rotation_deg": 90,
+      "slope_rad": 0.4688888566967334,
+      "width_m": 1.576716377583428,
+      "center_local_xyz": [
+        -6.060363394669661,
+        2.4241453578678644,
+        0.0
+      ],
+      "run_m": 1.8181090184008983,
+      "rise_m": 0.920997365924797,
+      "center_world_xyz": [
+        -4.294663236555779,
+        4.915318186658981,
+        0.0
+      ]
+    },
+    {
+      "id": "slope_above_1",
+      "kind": "slope",
+      "threshold_band": "above",
+      "floor": 2,
+      "cell": [
+        3,
+        4
+      ],
+      "factor": 1.2122332349565554,
+      "rotation_deg": 180,
+      "slope_rad": 0.4848932939826222,
+      "width_m": 1.1750182333516208,
+      "center_local_xyz": [
+        -1.2120726789339322,
+        4.848290715735729,
+        5.626966810408035
+      ],
+      "run_m": 1.8181090184008983,
+      "rise_m": 0.9578640638382914,
+      "center_world_xyz": [
+        1.1256932856771218,
+        4.869071540847267,
+        5.626966810408035
+      ]
+    },
+    {
+      "id": "step_below_0",
+      "kind": "step",
+      "threshold_band": "below",
+      "floor": 0,
+      "cell": [
+        7,
+        1
+      ],
+      "factor": 0.6446582056590734,
+      "rotation_deg": 0,
+      "riser_m": 0.193397461697722,
+      "tread_depth_m": 0.3066540826680595,
+      "steps": 3,
+      "center_local_xyz": [
+        -8.484508752537526,
+        -4.848290715735729,
+        0.0
+      ],
+      "actual_tread_depth_m": 0.3097386744012535,
+      "total_rise_m": 0.5801923850931661,
+      "center_world_xyz": [
+        -9.761266404600393,
+        -0.4587916897622062,
+        0.0
+      ]
+    },
+    {
+      "id": "step_below_1",
+      "kind": "step",
+      "threshold_band": "below",
+      "floor": 2,
+      "cell": [
+        5,
+        1
+      ],
+      "factor": 0.7078906195246824,
+      "rotation_deg": 0,
+      "riser_m": 0.2123671858574047,
+      "tread_depth_m": 0.35698145083129873,
+      "steps": 3,
+      "center_local_xyz": [
+        -8.484508752537526,
+        0.0,
+        5.626966810408035
+      ],
+      "actual_tread_depth_m": 0.3550333057481688,
+      "total_rise_m": 0.6371015575722141,
+      "center_world_xyz": [
+        -7.556126479057863,
+        3.858994869699429,
+        5.626966810408035
+      ]
+    },
+    {
+      "id": "step_near_0",
+      "kind": "step",
+      "threshold_band": "near",
+      "floor": 0,
+      "cell": [
+        3,
+        7
+      ],
+      "factor": 1.0923238497409569,
+      "rotation_deg": 90,
+      "riser_m": 0.32769715492228707,
+      "tread_depth_m": 0.4067020383650205,
+      "steps": 3,
+      "center_local_xyz": [
+        6.060363394669661,
+        4.848290715735729,
+        0.0
+      ],
+      "actual_tread_depth_m": 0.39978183452851845,
+      "total_rise_m": 0.9830914647668612,
+      "center_world_xyz": [
+        7.602373124869575,
+        1.561361652533472,
+        0.0
+      ]
+    },
+    {
+      "id": "step_near_1",
+      "kind": "step",
+      "threshold_band": "near",
+      "floor": 2,
+      "cell": [
+        7,
+        7
+      ],
+      "factor": 1.065907830941797,
+      "rotation_deg": 90,
+      "riser_m": 0.3197723492825391,
+      "tread_depth_m": 0.3790574581169922,
+      "steps": 3,
+      "center_local_xyz": [
+        6.060363394669661,
+        -4.848290715735729,
+        5.626966810408035
+      ],
+      "actual_tread_depth_m": 0.37490171230529296,
+      "total_rise_m": 0.9593170478476174,
+      "center_world_xyz": [
+        3.192093273784514,
+        -7.074211466389798,
+        5.626966810408035
+      ]
+    },
+    {
+      "id": "step_above_0",
+      "kind": "step",
+      "threshold_band": "above",
+      "floor": 0,
+      "cell": [
+        1,
+        2
+      ],
+      "factor": 1.4797767711429104,
+      "rotation_deg": 0,
+      "riser_m": 0.4439330313428731,
+      "tread_depth_m": 0.2942346569548682,
+      "steps": 3,
+      "center_local_xyz": [
+        -6.060363394669661,
+        9.696581431471458,
+        0.0
+      ],
+      "actual_tread_depth_m": 0.2985611912593814,
+      "total_rise_m": 1.3317990940286193,
+      "center_world_xyz": [
+        -0.9869533482419834,
+        11.391998025851434,
+        0.0
+      ]
+    },
+    {
+      "id": "step_above_1",
+      "kind": "step",
+      "threshold_band": "above",
+      "floor": 0,
+      "cell": [
+        7,
+        4
+      ],
+      "factor": 1.103449565111864,
+      "rotation_deg": 0,
+      "riser_m": 0.3310348695335592,
+      "tread_depth_m": 0.4179793225068543,
+      "steps": 3,
+      "center_local_xyz": [
+        -1.2120726789339322,
+        -4.848290715735729,
+        0.0
+      ],
+      "actual_tread_depth_m": 0.40993139025616887,
+      "total_rise_m": 0.9931046086006776,
+      "center_world_xyz": [
+        -3.284586565407939,
+        -3.7665015780760025,
+        0.0
+      ]
+    },
+    {
+      "id": "support_below_0",
+      "kind": "support",
+      "threshold_band": "below",
+      "floor": 2,
+      "cell": [
+        3,
+        3
+      ],
+      "factor": 0.8520781015513412,
+      "rotation_deg": 90,
+      "support_fraction_proxy": 0.08520781015513412,
+      "reference_window_m": 0.7000000000000001,
+      "pad_width_m": 0.20433263805867072,
+      "pit_depth_m": 0.8823302861611582,
+      "center_local_xyz": [
+        -3.6362180368017967,
+        4.848290715735729,
+        5.626966810408035
+      ],
+      "center_world_xyz": [
+        -1.033199994053696,
+        5.9716415036185335,
+        5.626966810408035
+      ]
+    },
+    {
+      "id": "support_below_1",
+      "kind": "support",
+      "threshold_band": "below",
+      "floor": 0,
+      "cell": [
+        4,
+        5
+      ],
+      "factor": 0.7904484067119717,
+      "rotation_deg": 270,
+      "support_fraction_proxy": 0.07904484067119717,
+      "reference_window_m": 0.7000000000000001,
+      "pad_width_m": 0.19680440017663886,
+      "pit_depth_m": 0.7334988075342485,
+      "center_local_xyz": [
+        1.2120726789339322,
+        2.4241453578678644,
+        0.0
+      ],
+      "center_world_xyz": [
+        2.182016602636674,
+        1.607608298345185,
+        0.0
+      ]
+    },
+    {
+      "id": "support_near_0",
+      "kind": "support",
+      "threshold_band": "near",
+      "floor": 0,
+      "cell": [
+        7,
+        5
+      ],
+      "factor": 1.070488303684633,
+      "rotation_deg": 270,
+      "support_fraction_proxy": 0.10704883036846331,
+      "reference_window_m": 0.7000000000000001,
+      "pad_width_m": 0.22902822289086347,
+      "pit_depth_m": 0.4501303743156892,
+      "center_local_xyz": [
+        1.2120726789339322,
+        -4.848290715735729,
+        0.0
+      ],
+      "center_world_xyz": [
+        -1.1256932856771218,
+        -4.869071540847267,
+        0.0
+      ]
+    },
+    {
+      "id": "support_near_1",
+      "kind": "support",
+      "threshold_band": "near",
+      "floor": 0,
+      "cell": [
+        4,
+        1
+      ],
+      "factor": 0.9292975590871957,
+      "rotation_deg": 180,
+      "support_fraction_proxy": 0.09292975590871957,
+      "reference_window_m": 0.7000000000000001,
+      "pad_width_m": 0.2133906755115429,
+      "pit_depth_m": 0.4678848775933526,
+      "center_local_xyz": [
+        -8.484508752537526,
+        2.4241453578678644,
+        0.0
+      ],
+      "center_world_xyz": [
+        -6.453556516286597,
+        6.017888149430247,
+        0.0
+      ]
+    },
+    {
+      "id": "support_above_0",
+      "kind": "support",
+      "threshold_band": "above",
+      "floor": 2,
+      "cell": [
+        3,
+        8
+      ],
+      "factor": 1.1634720825650904,
+      "rotation_deg": 90,
+      "support_fraction_proxy": 0.11634720825650904,
+      "reference_window_m": 0.7000000000000001,
+      "pad_width_m": 0.23876794601807302,
+      "pit_depth_m": 0.6594986741294121,
+      "center_local_xyz": [
+        8.484508752537526,
+        4.848290715735729,
+        5.626966810408035
+      ],
+      "center_world_xyz": [
+        9.761266404600393,
+        0.4587916897622062,
+        5.626966810408035
+      ]
+    },
+    {
+      "id": "support_above_1",
+      "kind": "support",
+      "threshold_band": "above",
+      "floor": 0,
+      "cell": [
+        4,
+        6
+      ],
+      "factor": 1.4472847769503665,
+      "rotation_deg": 0,
+      "support_fraction_proxy": 0.14472847769503666,
+      "reference_window_m": 0.7000000000000001,
+      "pad_width_m": 0.2663023733851578,
+      "pit_depth_m": 0.8034979548862377,
+      "center_local_xyz": [
+        3.6362180368017967,
+        2.4241453578678644,
+        0.0
+      ],
+      "center_world_xyz": [
+        4.340909882367492,
+        0.5050383355739196,
+        0.0
+      ]
+    },
+    {
+      "id": "clearance_below_0",
+      "kind": "clearance",
+      "threshold_band": "below",
+      "floor": 2,
+      "cell": [
+        9,
+        3
+      ],
+      "factor": 0.794090769168616,
+      "rotation_deg": 90,
+      "centre_to_wall_m": 0.397045384584308,
+      "passage_width_m": 0.794090769168616,
+      "wall_height_m": 1.3682667564641184,
+      "center_local_xyz": [
+        -3.6362180368017967,
+        -9.696581431471458,
+        5.626966810408035
+      ],
+      "center_world_xyz": [
+        -7.648619770681288,
+        -6.981718174766373,
+        5.626966810408035
+      ]
+    },
+    {
+      "id": "clearance_below_1",
+      "kind": "clearance",
+      "threshold_band": "below",
+      "floor": 0,
+      "cell": [
+        1,
+        1
+      ],
+      "factor": 0.8898221467115239,
+      "rotation_deg": 180,
+      "centre_to_wall_m": 0.44491107335576197,
+      "passage_width_m": 0.8898221467115239,
+      "wall_height_m": 0.96840860819921,
+      "center_local_xyz": [
+        -8.484508752537526,
+        9.696581431471458,
+        0.0
+      ],
+      "center_world_xyz": [
+        -3.1458466279728015,
+        12.494567988622698,
+        0.0
+      ]
+    },
+    {
+      "id": "clearance_near_0",
+      "kind": "clearance",
+      "threshold_band": "near",
+      "floor": 0,
+      "cell": [
+        9,
+        1
+      ],
+      "factor": 1.0160518328063914,
+      "rotation_deg": 270,
+      "centre_to_wall_m": 0.5080259164031957,
+      "passage_width_m": 1.0160518328063914,
+      "wall_height_m": 1.1042963141747097,
+      "center_local_xyz": [
+        -8.484508752537526,
+        -9.696581431471458,
+        0.0
+      ],
+      "center_world_xyz": [
+        -11.966406330142924,
+        -4.776578249223841,
+        0.0
+      ]
+    },
+    {
+      "id": "clearance_near_1",
+      "kind": "clearance",
+      "threshold_band": "near",
+      "floor": 2,
+      "cell": [
+        9,
+        2
+      ],
+      "factor": 0.964342709510709,
+      "rotation_deg": 90,
+      "centre_to_wall_m": 0.4821713547553545,
+      "passage_width_m": 0.964342709510709,
+      "wall_height_m": 0.8052859167831355,
+      "center_local_xyz": [
+        -6.060363394669661,
+        -9.696581431471458,
+        5.626966810408035
+      ],
+      "center_world_xyz": [
+        -9.807513050412105,
+        -5.879148211995107,
+        5.626966810408035
+      ]
+    },
+    {
+      "id": "clearance_above_0",
+      "kind": "clearance",
+      "threshold_band": "above",
+      "floor": 1,
+      "cell": [
+        5,
+        6
+      ],
+      "factor": 1.2084415438055531,
+      "rotation_deg": 270,
+      "centre_to_wall_m": 0.6042207719027766,
+      "passage_width_m": 1.2084415438055531,
+      "wall_height_m": 1.0441017346500336,
+      "center_local_xyz": [
+        3.6362180368017967,
+        0.0,
+        2.764508879518459
+      ],
+      "center_world_xyz": [
+        3.2383399195962266,
+        -1.653854944156898,
+        2.764508879518459
+      ]
+    },
+    {
+      "id": "clearance_above_1",
+      "kind": "clearance",
+      "threshold_band": "above",
+      "floor": 2,
+      "cell": [
+        8,
+        6
+      ],
+      "factor": 1.1483466666917812,
+      "rotation_deg": 0,
+      "centre_to_wall_m": 0.5741733333458906,
+      "passage_width_m": 1.1483466666917812,
+      "wall_height_m": 0.8386310944206422,
+      "center_local_xyz": [
+        3.6362180368017967,
+        -7.272436073603593,
+        5.626966810408035
+      ],
+      "center_world_xyz": [
+        -0.06936996871756929,
+        -8.13053478334935,
+        5.626966810408035
+      ]
+    }
+  ],
+  "purpose": "Generator parameter preset for terrain-gentle. No old mesh, point cloud or VST map is retained."
+}

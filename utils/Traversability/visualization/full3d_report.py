@@ -15,25 +15,10 @@ from utils.Traversability.data.rotating import disk_bytes
 from utils.pointcloud import read_json, write_json, workspace_path
 
 
-def main():
-    """命令行入口：生成完整三维训练报告。"""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run", type=Path, required=True)
-    output = parser.parse_args().run.resolve()
-    summary = read_json(output / "summary.json")
-    config = read_json(output / "config.json")
-    history = read_json(output / "history.json")
-    data = workspace_path(config["data"])
-    meta = read_json(data / "manifest.json")
-    figures = output / "plots"
-    figures.mkdir(exist_ok=True)
-    initial = summary["initial_validation"]
-    final = summary["best_validation"]
-    old = summary["baseline"]["old_sliced_validation"]
-    completed = summary["completed_epochs"]
-    scene_count = summary["new_scenes"]
-    generations = summary["generations"]
-    epochs = [r["epoch"] for r in history]
+def plot_training_curves(
+    history, config, summary, initial, old, completed, scene_count, epochs, figures, plt
+):
+    """绘制训练损失、固定验证 MAE 与四参数响应误差曲线。"""
     fig, axes = plt.subplots(2, 2, figsize=(14, 9), constrained_layout=True)
     for name in ["total", "absolute", "conditional"]:
         axes[0, 0].plot(epochs, [r["loss"][name] for r in history], label=name)
@@ -73,8 +58,10 @@ def main():
     )
     fig.savefig(figures / "training_curves.png", dpi=160)
     plt.close(fig)
-    before = read_json(output / "baseline_responses.json")
-    after = read_json(output / "final_responses.json")
+
+
+def plot_parameter_response(config, output, figures, plt):
+    """绘制固定测试场景上的四参数响应前后对比。"""
     fig, axes = plt.subplots(2, 2, figsize=(12, 8), constrained_layout=True)
     for p, (ax, name) in enumerate(zip(axes.flat, config["condition_names"])):
         ids = np.arange(4 + 9 * p, 13 + 9 * p)
@@ -91,6 +78,10 @@ def main():
         ax.grid(alpha=0.15)
     fig.savefig(figures / "parameter_response_curves.png", dpi=160)
     plt.close(fig)
+
+
+def plot_scene_panels(meta, data, output, config, summary, figures, plt):
+    """逐测试建筑绘制 GT/旧切片/初始化/所选/误差俯视面板。"""
     cmap = LinearSegmentedColormap.from_list("cost", ["#16a34a", "#fde047", "#ef4444"])
     for scene in [s for s in meta["scenes"] if s["split"] == "test"]:
         name = scene["id"]
@@ -162,6 +153,35 @@ def main():
         )
         fig.savefig(figures / f"{name}_GT_before_after_error.png", dpi=150)
         plt.close(fig)
+
+
+def main():
+    """命令行入口：生成完整三维训练报告。"""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--run", type=Path, required=True)
+    output = parser.parse_args().run.resolve()
+    summary = read_json(output / "summary.json")
+    config = read_json(output / "config.json")
+    history = read_json(output / "history.json")
+    data = workspace_path(config["data"])
+    meta = read_json(data / "manifest.json")
+    figures = output / "plots"
+    figures.mkdir(exist_ok=True)
+    initial = summary["initial_validation"]
+    final = summary["best_validation"]
+    old = summary["baseline"]["old_sliced_validation"]
+    completed = summary["completed_epochs"]
+    scene_count = summary["new_scenes"]
+    generations = summary["generations"]
+    epochs = [r["epoch"] for r in history]
+    # ---- 训练曲线 ----
+    plot_training_curves(history, config, summary, initial, old, completed, scene_count, epochs, figures, plt)
+    before = read_json(output / "baseline_responses.json")
+    after = read_json(output / "final_responses.json")
+    # ---- 参数响应曲线 ----
+    plot_parameter_response(config, output, figures, plt)
+    # ---- 测试建筑面板 ----
+    plot_scene_panels(meta, data, output, config, summary, figures, plt)
     rotations = [read_json(p) for p in sorted((output / "rotations").glob("*.json"))]
     generation = read_json(data / "generation.json")
     storage = dict(

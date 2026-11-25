@@ -208,7 +208,8 @@ def main():
         label = (f"Tiny local cost  |  valid: {s.get('valid', False)}\n"
                  f"E2E median / P95: {med} / {p95} ms\n"
                  f"Cost: {cost_hz:.1f} Hz  |  SCAN trajectory: {trajectory_hz:.1f} Hz\n"
-                 f"Map / cost revision: {s.get('revision', '--')} / {s.get('cost_revision', '--')}")
+                 f"Map / cost revision: {s.get('revision', '--')} / {s.get('cost_revision', '--')}\n"
+                 "trav_cost: 0 green -> 1 red | planning limit 0.8")
         if state['body']:
             marker = Marker()
             marker.header.frame_id = 'world'

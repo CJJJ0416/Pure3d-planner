@@ -1,0 +1,6 @@
+# 原大 terrain 的缓梯变体。楼层高度不变，坡度减半，梯宽 1.5 倍，步高 <= 0.1 m。
+# 生成：Simulator/geneator/generate_gentle_terrain.py。
+description: 大 terrain 缓梯场景，单级不超过 10 cm
+kind: terrain
+prepare: false
+output: datasets/simulation/gazebo_terrain_gentle

@@ -1,14 +1,15 @@
 # 用途：A1 仿真内部实现，场景与初始位姿由 Entrance/launch/sim/gazebo.launch.py 从 YAML 传入。
-# Usage：ros2 launch Entrance/launch/sim/gazebo.launch.py scene:=building
+# Usage：ros2 launch Entrance/launch/sim/gazebo.launch.py scene:=terrain-gentle
 # 场景配置：Entrance/config/scenes/*.yaml；公共默认：Entrance/config/startup.yaml。
-# SCAN 配置：Entrance/config/scan.yaml。
+# 规划配置：Entrance/config/scan.yaml 或 Entrance/config/real/costnav.yaml。
 # 话题配置：Entrance/config/local_planners.yaml。
-# EGO/SCAN 规划与跟踪节点在本文件直接定义；planner 选择 ego/scan/None。
+# planner 选择 costnav-mppi、scan、ego 或 None。
 # 本入口按所选模式组合机器人与局部规划，建图与全局工具使用各自的单项 launch。
 # 启动顺序：生成模型 → 加载机器人 → 加载未激活的控制器 → 恢复物理 → 同时激活控制器。
-"""A1 simulation with exclusive EGO or SCAN local planner selection."""
+"""A1 simulation with exclusive local planner selection."""
 import os
 import tempfile
+from datetime import datetime
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -29,12 +30,15 @@ from launch_ros.actions import Node
 from scripts import GazeboRosPaths
 
 
+
+
+
 # OpaqueFunction 在参数解析后执行，才能用命令行参数生成控制器 YAML 和机器人 URDF。
 def setup(context):
     args = context.launch_configurations
     # 模式 4 的 cost 参考依赖 SCAN，先做组合约束检查，避免启动到一半才失败。
-    if args['flight_type'] == '4' and args['planner'] != 'scan':
-        raise ValueError('flight_type:=4 requires planner:=scan')
+    if args['flight_type'] == '4' and args['planner'] not in ('scan','costnav-mppi'):
+        raise ValueError('flight_type:=4 requires planner:=scan or costnav-mppi')
     # 三个包目录分别提供 world/模型、机器人描述与控制器/策略；entrance 用于读取集中配置。
     scene = get_package_share_directory('unitree_gazebo')
     description = get_package_share_directory('a1_description')
@@ -164,7 +168,8 @@ def setup(context):
     # RViz 显示现有 EGO/PCT 配置；rviz 与 gui 是相互独立的开关。
     rviz = Node(
         package='rviz2', executable='rviz2', name='ego_rviz', output='screen',
-        arguments=['-d', args['rviz_config'] or str(entrance / 'config' / ('scan.rviz' if args['planner'] == 'scan' else 'ego.rviz'))], parameters=[{'use_sim_time': True}],
+        arguments=['-d', args['rviz_config'] or str(entrance / 'config' / {
+            'scan': 'scan.rviz'}.get(args['planner'], 'ego.rviz'))], parameters=[{'use_sim_time': True}],
         condition=IfCondition(LaunchConfiguration('rviz')),
     )
     # Gazebo truth owns world -> base; the LIO bridge owns world -> map -> camera_init -> body.
@@ -189,6 +194,19 @@ def setup(context):
                  output='screen', parameters=[ego_config, ego_params],
                  remappings=[('/pct_path', topics['path']), ('/cmd_vel', topics['cmd_vel'])]),
         ]
+    elif args['planner'] == 'costnav-mppi':
+        if args['flight_type'] != '4':
+            raise ValueError('planner:=costnav-mppi requires flight_type:=4')
+        project=entrance.parent
+        output=args['cost_astar_output'] or str(project/'outputs/entry_mppi'/datetime.now().strftime('%Y%m%d_%H%M%S_%f'))
+        command=['/usr/bin/python3','-u','-m','planner.mppi_planner.plan_manage.gazebo','--output',output,
+                 '--cost-limit',args['cost_astar_limit']]
+        if args['rviz'].lower()=='true':command.append('--rviz')
+        local_nodes=[IncludeLaunchDescription(PythonLaunchDescriptionSource(str(entrance/'launch/sim/scan.launch.py')),
+            launch_arguments={'flight_type':'4','perception_only':'true','manual_markers':'true'}.items()),
+            ExecuteProcess(cmd=command,cwd=str(project),output='screen',additional_env={
+            'PYTHONPATH':str(project)+os.pathsep+os.environ.get('PYTHONPATH',''),
+            'OPENBLAS_NUM_THREADS':'1','OMP_NUM_THREADS':'1'})]
     elif args['planner'] == 'scan':
         # SCAN 分支：三个节点分别做工作区桥接、局部规划与轨迹跟踪；所有内部话题收拢到 /scan。
         use_sim_time, mode = True, int(args['flight_type'])
@@ -235,7 +253,7 @@ def setup(context):
         RegisterEventHandler(OnProcessExit(
             target_action=server,
             on_exit=[EmitEvent(event=Shutdown(reason='Gazebo server exited'))])),
-        server, client, rviz, state, *local_nodes,
+        server, client, *([rviz] if args['planner']!='costnav-mppi' else []), state, *local_nodes,
         after(spawn, [sensors_pd]), after(sensors_pd, [guide]),
         after(guide, [unpause]), after(unpause, [activate]),
         after(activate, [LogInfo(msg=(
@@ -279,7 +297,7 @@ def generate_launch_description():
         # Planner selection; local topics/map/horizon live in YAML, not launch arguments.
         # 规划与模式参数：planner 选择唯一的速度控制源；flight_type 决定 SCAN/EGO 的规划行为。
         # cost_astar_* 仅在 flight_type:=4 时透传给 scan.launch.py。
-        DeclareLaunchArgument('planner', default_value='scan', choices=['ego', 'scan', 'None']),
+        DeclareLaunchArgument('planner', default_value='scan', choices=['ego', 'scan', 'costnav-mppi', 'None']),
         DeclareLaunchArgument('flight_type', default_value='1', choices=['1', '2', '3', '4']),
         DeclareLaunchArgument('cost_astar_output', default_value=''),
         DeclareLaunchArgument('cost_astar_limit', default_value='0.8'),

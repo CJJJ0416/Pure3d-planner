@@ -72,6 +72,9 @@ class Astar {
   std::vector<PathPoint> GetPathPoints() const;
 
   Eigen::MatrixXd GetResultMatrix() const;
+  // Read-only export. Columns are source layer/row/col, target layer/row/col,
+  // and the exact Search edge weight in grid units. Search is unchanged.
+  Eigen::MatrixXd ExportDirectedGraph() const;
   Eigen::MatrixXi GetVisitedSet() const { return visited_set_; }
 
   Eigen::MatrixXd GetCostLayer(int layer) const;

@@ -1,25 +1,41 @@
 digraph Pure3D {
-  graph [rankdir=TB, bgcolor="white", pad=0.3, nodesep=0.4, ranksep=0.45, fontname="Noto Sans CJK SC", label="Pure3D 在线局部代价与导航", labelloc=t];
-  node [shape=box, style="rounded,filled", fontname="Noto Sans CJK SC", fillcolor="#e2e8f0", margin="0.18,0.12"];
-  edge [fontname="Noto Sans CJK SC"];
-  lio [label="Faster-LIO
-注册点云与校准后的机身位姿"];
-  context [label="LIO 独立 6×6×5 m 盒子
-0.05 m 体素与稳定已观测上下文"];
-  knn [label="KNN 孤立点过滤
-统计异常且半径邻域稀疏"];
-  encoder [label="PTv3 / Utonia
-4×4×3 m core + 1 m context", fillcolor="#dbeafe"];
-  cost [label="FiLM + cost head", fillcolor="#dbeafe"];
-  robot [label="机器人条件
-[0.5, 0.4, 0.2, 0.0]", fillcolor="#fef3c7"];
-  cloud [label="局部 XYZ + trav_cost", fillcolor="#dcfce7"];
-  goal [label="人工 InteractiveMarker goal", fillcolor="#fef3c7"];
-  astar [label="代价点云 A*
-严格 cost < 0.8"];
-  scan [label="/pure_path → SCAN
-占用与局部 B-spline → 控制"];
-  lio -> context -> knn -> encoder -> cost -> cloud -> astar -> scan;
-  robot -> cost;
-  goal -> astar;
+  graph [layout=neato, overlap=true, splines=polyline, bgcolor="#f8fafc", pad=0.4, nodesep=0.45, ranksep=0.48,
+    fontname="Noto Sans CJK SC", fontsize=23, fontcolor="#0f172a",
+    label="Pure3D 当前网络与在线数据流\nKNN 编码前过滤 · 条件化代价 · 下游规划接口", labelloc=t];
+  node [shape=box, style="rounded,filled", fontname="Noto Sans CJK SC", fontsize=15,
+    color="#94a3b8", fontcolor="#0f172a", penwidth=1.5, fillcolor="#e2e8f0", margin="0.22,0.16"];
+  edge [fontname="Noto Sans CJK SC", fontsize=12, fontcolor="#475569", color="#64748b", penwidth=1.4, arrowsize=0.8];
+
+  input [pos="8,16!", label="Faster-LIO\n注册点云 + 机身位姿\n转换到 world 坐标系", group=main];
+  context [pos="8,14.1!", label="稳定已观测上下文\n6 × 6 × 5 m 输出 ROI · 0.05 m 体素\n4 × 4 × 3 m core + 1 m context", group=main];
+  knn [pos="8,11.9!", label="KNN 几何过滤（CUDA / CPU）\n仿真默认 CUDA · 精确 16 近邻\n两项同时满足才删除\n近邻均距 > μ + 2σ，且第 3 近邻距离 > 0.15 m\n同步筛选上下文与 ROI 查询点", fillcolor="#ccfbf1", color="#0d9488", group=main];
+  encoder [pos="8,9.7!", label="PTv3 / Utonia 编码器（GPU）\nTiny / Small · 加载对应 cost checkpoint\n推理时权重固定", fillcolor="#dbeafe", color="#3b82f6", group=main];
+  features [pos="8,7.8!", label="坐标关联特征 F\n多尺度 upcast + inverse 索引\nTiny: 486 维 / Small: 972 维", fillcolor="#ede9fe", color="#8b5cf6", group=main];
+  head [pos="8,5.8!", label="Adapter → FiLM → CostHead → sigmoid\n逐点条件化代价 c ∈ [0, 1]", fillcolor="#dbeafe", color="#3b82f6", group=main];
+  robot [pos="2.2,5.8!", label="机器人条件 r\nclearance_min / slope_max\nstep_max / stand_ratio\n当前配置：[0.5, 0.4, 0.2, 0.0]", fillcolor="#fef3c7", color="#f59e0b"];
+  teacher [pos="13.7,5.8!", label="训练监督\nVST Tomogram 查询标签\ncost / 50\ninterval_free = 0.5 m", fillcolor="#ffedd5", color="#f97316"];
+  output [pos="8,3.8!", label="逐点回映射与 ROI 提取\n[保留观测 XYZ, trav_cost]\n/entry/local/cost_cloud · world", fillcolor="#dcfce7", color="#22c55e", group=main];
+  cache [pos="13.7,9.7!", label="按编码输入复用缓存\n上下文变化 → 重新编码与预测\n输入相同 → 复用该 core 的结果", fillcolor="#f1f5f9", color="#94a3b8"];
+  reference [pos="2,1.2!", label="独立全局参考\n已有 Tomogram + 人工目标\nVST A* + GPMP → /pct_path", fillcolor="#fef3c7", color="#f59e0b"];
+  mppi [pos="8,1.2!", label="当前 MPPI 接法\n在线 cost + odom + 全局参考\n分组 MPPI → C++ 轨迹执行 → /cmd_vel", fillcolor="#dbeafe", color="#3b82f6"];
+  scan [pos="14,1.2!", label="可选 SCAN 接法\ncost-cloud A* → /pure_path\nSCAN 局部 B-spline → 控制", fillcolor="#e2e8f0"];
+
+  xyz_top [shape=point, width=0.01, height=0.01, label="", pos="-0.7,11.9!", style=invis];
+  xyz_bottom [shape=point, width=0.01, height=0.01, label="", pos="-0.7,3.8!", style=invis];
+  xyz_note [shape=plaintext, fillcolor="#f8fafc", label="保留查询\nXYZ / 索引", pos="0.2,8.3!"];
+  input:s -> context:n;
+  context:s -> knn:n;
+  knn:s -> encoder:n;
+  encoder:s -> features:n;
+  features:s -> head:n;
+  head:s -> output:n;
+  robot:e -> head:w [label="归一化条件", color="#d97706"];
+  teacher:w -> head:e [style=dashed, color="#f97316", label="仅训练"];
+  knn:w -> xyz_top [arrowhead=none];
+  xyz_top -> xyz_bottom [arrowhead=none];
+  xyz_bottom -> output:w;
+  cache:w -> encoder:e [style=dotted, arrowhead=none];
+  output:s -> mppi:n [label="局部代价"];
+  output:e -> scan:n [label="局部代价"];
+  reference:e -> mppi:w [label="全局 Path"];
 }

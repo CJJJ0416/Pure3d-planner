@@ -1,2 +1,0 @@
-cupy-cuda12x==13.6.0
-fastrlock==0.8.3

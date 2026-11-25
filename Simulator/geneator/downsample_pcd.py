@@ -75,7 +75,7 @@ def render_comparison(folder, source, result, scene, mesh, voxel_size,
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scene", type=Path,
-                        default=ROOT / "datasets/wfc_capability_dr_v2/scene_20261109")
+                        default=ROOT / "datasets/simulation/terrain_gentle_20261124/scene")
     parser.add_argument("--voxel", type=float, default=.05, help="Voxel side length in metres.")
     parser.add_argument("--output", type=Path, default=Path("terrain_downsampled.pcd"))
     parser.add_argument("--compare", type=Path, help="Existing PCD to show in the first comparison row.")

@@ -1,7 +1,7 @@
 {
   "base_config": "Simulator/scanning/config.json",
-  "terrain": "datasets/wfc_capability_dr_v2/scene_20261109",
-  "vst": "datasets/wfc_capability_dr_v2/scene_20261109/vst_nominal.pickle",
+  "terrain": "datasets/simulation/terrain_gentle_20261124/scene",
+  "vst": "datasets/simulation/terrain_gentle_20261124/global_reference/vst_nominal.pickle",
   "clean_pcd": "terrain_downsampled.pcd",
   "output": "datasets/scanning_terrain_batch_20261113",
   "report_output": "outputs/scanning_terrain_batch_20261113",

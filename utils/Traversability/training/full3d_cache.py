@@ -21,20 +21,28 @@ def clock():
 
 
 @torch.inference_mode()
-def encode_context(encoder, points, source_local, config):
+def encode_context(encoder, points, source_local, config, preprocessing=None, diagnostics=None):
     """编码一个三维上下文并返回查询特征与索引。"""
-    zero = torch.zeros_like(points)
-    spec = config["encoder"]
-    point, inverse = ptv3.prepare(
-        points,
-        zero,
-        zero,
-        preset=spec["name"],
-        grid_size=spec["grid_size"],
-        scale=spec["scale"],
-        pick="first",
-        device=config["device"],
-    )
+    started = clock()
+    if preprocessing is not None:
+        from utils.Traversability.data.encoding_frame import prepare_fixed
+
+        point, inverse = prepare_fixed(points, preprocessing)
+    else:
+        zero = torch.zeros_like(points)
+        spec = config["encoder"]
+        point, inverse = ptv3.prepare(
+            points,
+            zero,
+            zero,
+            preset=spec["name"],
+            grid_size=spec["grid_size"],
+            scale=spec["scale"],
+            pick="first",
+            device=config["device"],
+        )
+    if diagnostics is not None:
+        diagnostics.update(preprocessing_s=clock()-started, tokens=len(point.coord))
     with torch.autocast("cuda", dtype=torch.bfloat16):
         feature = ptv3.upcast(encoder(point)).feat
     query_inverse = inverse[source_local]
