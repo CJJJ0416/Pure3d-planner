@@ -1,0 +1,37 @@
+# Pose coordinates use planning_frame. Odometry twist uses odom.child_frame.
+frames:
+  planning_frame: world
+odom:
+  topic: /scan/body_pose
+  child_frame: base
+robot:
+  body_height_m: 0.32
+topics:
+  manual_goal: /scan/goal
+  cost_cloud: /entry/local/cost_cloud
+  cost_box: /entry/local/cost_box
+  cmd_vel: /cmd_vel
+
+mppi:
+  dt_s: 0.12
+  steps: 12
+  samples: 192
+  rounds: 2
+  nominal_speed_mps: 0.85
+  command_lease_s: 0.28
+  max_plan_age_s: 0.55
+  history_window_s: 0.65
+  history_switch_weight: 0.10
+  max_position_drift_m: 0.25
+  max_heading_drift_rad: 0.45
+  temperature: 0.22
+  # Body-frame axis order is vx, vy, wz. Linear units are m, angular units are rad.
+  max_velocity: [1.0, 0.25, 1.5]          # units / s
+  max_acceleration: [8.5, 3.0, 13.0]     # units / s²
+  max_jerk: [90.0, 32.0, 130.0]          # units / s³
+  velocity_noise: [0.25, 0.14, 0.62]
+  yaw_gain: 3.0
+  yaw_tracking_weight: 0.65
+  yaw_terminal_weight: 0.35
+  yaw_first_step_weight: 0.16
+  rollout_height_weight: 2.0         # 向已选 GVF 终端高度推进的历史速度评分

@@ -1,0 +1,120 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+  - Class: rviz_common/Views
+    Name: Views
+Visualization Manager:
+  Class: ""
+  Enabled: true
+  Global Options:
+    Background Color: 21; 29; 41
+    Fixed Frame: world
+    Frame Rate: 30
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Local grid
+      Enabled: true
+      Alpha: 0.30
+      Color: 79; 96; 113
+      Plane Cell Count: 24
+      Cell Size: 0.5
+      Reference Frame: scan_sliding_map
+      Offset:
+        X: 0.0
+        Y: 0.0
+        Z: -0.32
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Observed traversability A
+      Enabled: true
+      Value: true
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /scan/gvf/mppi_viz/terrain
+    - Class: rviz_default_plugins/MarkerArray
+      Name: GVF and global reference
+      Enabled: true
+      Value: true
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /scan/gvf/mppi_viz/reference
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Control seed and weighted center
+      Enabled: false
+      Value: false
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /scan/gvf/mppi_viz/seeds
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Velocity rollouts - round 1
+      Enabled: false
+      Value: false
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /scan/gvf/mppi_viz/round1
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Velocity rollouts - round 2
+      Enabled: true
+      Value: true
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /scan/gvf/mppi_viz/round2
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Selected MPPI rollout
+      Enabled: true
+      Value: true
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /scan/gvf/mppi_viz/selected
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Measured and desired heading
+      Enabled: true
+      Value: true
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /scan/gvf/mppi_viz/heading
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/Select
+  Transformation:
+    Current:
+      Class: rviz_default_plugins/TF
+  Views:
+    Current:
+      Class: rviz_default_plugins/ThirdPersonFollower
+      Name: Current View
+      Target Frame: scan_sliding_map
+      Distance: 4.6
+      Pitch: 0.82
+      Yaw: 0.65
+      Focal Point:
+        X: 0.0
+        Y: 0.0
+        Z: 0.0
+    Saved: ~
+Window Geometry:
+  Width: 1420
+  Height: 880
+  X: 60
+  Y: 40

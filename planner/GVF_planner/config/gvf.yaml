@@ -1,0 +1,13 @@
+# 启动时读取。高级参数默认值见同目录 field_settings.py，可按原键名在此覆盖。
+
+# 支撑与选路
+support_cost_limit: 0.70           # 支撑图准入要求 A 严格小于此值
+goal_cost_weight: 2.0              # Dijkstra 边代价中 A 的权重
+goal_terminal_height_weight: 2.0   # 终点剩余高差的权重，0 关闭高度引导
+path_horizon_m: 1.50               # 短路径的 XYZ 弧长上限，单位 m
+
+# C 避险与软惩罚
+risk_clearance_m: 0.10             # 低于此风险距离时产生软惩罚，单位 m
+risk_direction_gain: 0.80          # C 避险方向混入目标方向的权重
+risk_path_weight: 0.50             # 短路径的 C 引导与评分权重，0 关闭两者
+risk_velocity_weight: 0.50         # 速度 rollout 的 C 评分权重，0 关闭此项
