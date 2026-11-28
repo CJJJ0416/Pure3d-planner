@@ -38,10 +38,14 @@ class StartAccess:
 
     origin: np.ndarray
     anchor: np.ndarray
+    segment_start: np.ndarray
 
     def contains(self, points):
         """判断点是否位于接入走廊内。"""
-        _, lateral = connector_coordinates(points[:, :2], self.origin[:2], self.anchor[:2], WIDTH_M, RADIUS_M)
+        _, lateral = connector_coordinates(
+            points[:, :2], self.segment_start[:2], self.anchor[:2], WIDTH_M, RADIUS_M,
+            bounds_origin=self.origin[:2],
+        )
         return (
             (np.linalg.norm(points - self.origin, axis=1) <= RADIUS_M + 1e-7)
             & (abs(points[:, 2] - self.origin[2]) <= HEIGHT_M + 1e-7)
@@ -142,7 +146,7 @@ def find_start_access(graph, body, goal, bounds, body_height, state, map_version
     selected = -1
     for node in order:
         anchor = xyz[node]
-        connector = StartAccess(origin, anchor)
+        connector = StartAccess(origin, anchor, body)
         if connector.allows(graph, sample_segment(body, anchor), body_height) and can_attach(
             graph, anchor, goal, bounds, body_height, targets=targets
         ):
@@ -227,7 +231,7 @@ class StartAccessExecution:
         if not result.active:
             self.candidate = None
             return "no_start_access_anchor"
-        self.connector = StartAccess(result.origin, result.anchor)
+        self.connector = StartAccess(result.origin, result.anchor, body)
         self.candidate = body, self.connector
         return "start_access_ready"
 
@@ -286,6 +290,10 @@ class StartAccessExecution:
             return AccessStep(_STOP, None)
         if attached:
             self._resolve_attachment(odom.body, stamp, True)
+        else:
+            # Reopen the search only after braking, within the original blind region.
+            self.state.anchor = self.connector = None
+            self.blocked = False
         self.reset_drive()
         self.last_attempt = None
         phase = "start_access_attached" if attached else "start_access_attachment_lost"
@@ -308,7 +316,7 @@ class StartAccessExecution:
         connector = self.driving
         body = odom.body
         remaining = connector.anchor[:2] - body[:2]
-        axis = connector.anchor[:2] - connector.origin[:2]
+        axis = connector.anchor[:2] - connector.segment_start[:2]
         trace = sample_segment(body, connector.anchor)
         if remaining @ axis <= 1e-9 or not connector.allows(
             graph, trace, self.body_height, committed=self.committed

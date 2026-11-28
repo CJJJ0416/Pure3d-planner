@@ -229,7 +229,7 @@ class GvfMppiNode(Node):
         """停车、复位执行状态并发布停止原因。"""
         # A pending solve still occupies the worker, but its result is obsolete.
         self.generation += 1
-        self.access.reset_drive()
+        self.access.reset_drive(brake_stamp=self.access.brake_stamp)
         if self.velocity.active is not None:
             self.clear_trajectory()
         else:

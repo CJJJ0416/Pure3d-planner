@@ -10,7 +10,8 @@ import numpy as np
 
 from ..config.settings import DEFAULT_SETTINGS
 from ..plan_manage.gvf_mppi_node import GvfMppiNode
-from ..plan_manage.start_access import StartAccessExecution
+from ..plan_env.cost_field.tomogram import SupportGraph, Tomogram
+from ..plan_manage.start_access import StartAccess, StartAccessExecution
 from ..plan_manage.velocity_execution import STOP_TWIST, VelocityExecution, VelocityRequest
 
 
@@ -86,6 +87,77 @@ class RuntimeTransitionTests(unittest.TestCase):
         phase = node.access.receive(node.access.take_completed(), node.generation)
         self.assertIsNone(phase)
         self.assertIsNone(node.access.candidate)
+
+    def test_lost_start_access_brakes_reselects_and_checks_clearance_before_handoff(self):
+        node = make_node()
+        access = node.access
+        origin, old_anchor = np.array([0., .2, .32]), np.array([.8, .2, .32])
+        access.state.origin, access.state.anchor = origin.copy(), old_anchor.copy()
+        access.connector = access.driving = StartAccess(origin, old_anchor, origin)
+        access.committed = access.blocked = True
+        access.approval = (0., old_anchor)
+        clearance = Future()
+        access.clearance_client = Mock()
+        access.clearance_client.call_async.return_value = clearance
+
+        def submit(function, *args, **kwargs):
+            future = Future()
+            future.set_result(function(*args, **kwargs))
+            return future
+
+        access.pool = Mock()
+        access.pool.submit.side_effect = submit
+        ground = np.full((1, 22, 7), np.nan)
+        ground[:, 9:21, 1:6] = 0.
+        graph = SupportGraph(Tomogram(np.where(np.isfinite(ground), .1, np.nan), ground, np.zeros(2), .1, True))
+        snapshot = SimpleNamespace(graph=graph, bounds=np.array([[-.05, -.05, -2.], [2.15, .65, 3.]]), stamp=10)
+        goal = np.array([1.8, .2, .32])
+        odom = SimpleNamespace(body=np.array([.82, .2, .32]), stamp=20, twist=(.2, 0., 0.), yaw=0.)
+
+        def tick(now):
+            return access.step(snapshot, odom, goal, (goal,), node.generation, now)
+
+        self.assertEqual(tick(.0).phase, "start_access_connector_lost")
+        node.stop_navigation("waiting_for_fresh_cost_and_odom")
+        self.assertEqual(access.brake_stamp, 20)
+        odom.stamp += 1
+        self.assertEqual(tick(.05).command, STOP_TWIST)
+        access.pool.submit.assert_not_called()
+        np.testing.assert_array_equal(access.state.anchor, old_anchor)
+        odom.stamp += 1
+        odom.twist = STOP_TWIST
+        self.assertEqual(tick(.1).phase, "start_access_attachment_lost")
+        np.testing.assert_array_equal(access.state.origin, origin)
+        self.assertIsNone(access.state.anchor)
+        self.assertIsNone(access.approval)
+
+        self.assertEqual(tick(.15).phase, "searching_start_access")
+        self.assertEqual(access.receive(access.take_completed(), node.generation), "start_access_ready")
+        np.testing.assert_array_equal(access.connector.segment_start, odom.body)
+        self.assertGreater(access.connector.anchor[0], odom.body[0])
+        self.assertEqual(tick(.2).phase, "waiting_start_access_clearance")
+        self.assertEqual(tick(.25).command, STOP_TWIST)
+        request = access.clearance_client.call_async.call_args.args[0]
+        self.assertAlmostEqual(request.start.pose.position.x, odom.body[0])
+        self.assertAlmostEqual(request.goal.pose.position.x, access.connector.anchor[0])
+        clearance.set_result(SimpleNamespace(plan=SimpleNamespace(poses=[object()])))
+        self.assertGreater(tick(.3).command[0], 0.)
+
+        odom.body, odom.twist = access.connector.anchor.copy(), (.1, 0., 0.)
+        odom.stamp += 1
+        self.assertEqual(tick(.35).phase, "start_access_braking")
+        odom.stamp += 1
+        odom.twist = STOP_TWIST
+        self.assertEqual(tick(.4).phase, "start_access_attached")
+        self.assertTrue(access.state.completed)
+        self.assertIsNone(tick(.45))
+
+    def test_recovery_corridor_uses_current_position_inside_the_original_radius(self):
+        origin, body, anchor = np.array([0., 0., .32]), np.array([1.8, .2, .32]), np.array([1.8, .5, .32])
+        connector = StartAccess(origin, anchor, body)
+        self.assertTrue(connector.contains(np.array([body, anchor])).all())
+        outside = np.array([2.01, .2, .32])
+        self.assertFalse(StartAccess(origin, outside, body).contains(outside[None])[0])
 
     def test_missing_first_observations_reports_waiting_once(self):
         node = make_node()
