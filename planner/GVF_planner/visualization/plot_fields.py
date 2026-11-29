@@ -30,15 +30,14 @@ def load_snapshot_fields(snapshot, checkpoint, *, body_height):
         cloud, body, goal = (data[name] for name in ("cost_cloud", "start", "goal"))
     tomo = Tomogram.observed(cloud, body, width=6.4)
     graph = SupportGraph(tomo)
-    goals = build_goal_field(graph, goal, body_height=body_height)
-    if goals.goal_node < 0:
-        raise ValueError("The recorded goal cannot be matched to an observed support")
-    risk = RiskDistanceField.from_checkpoint(checkpoint).query_support(graph, body, body_height=body_height)
-
     support = body - [0.0, 0.0, body_height]
     start = graph.match_column(support)
     if start < 0:
         start = graph.match(support)
+    if start < 0:
+        raise ValueError("The recorded robot pose has no matching support")
+    goals = build_goal_field(graph, goal, body_height=body_height, start_node=start)
+    risk = RiskDistanceField.from_checkpoint(checkpoint).query_support(graph, body, body_height=body_height)
     return cloud, body, graph, goals, risk, start
 
 

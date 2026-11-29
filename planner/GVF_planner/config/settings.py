@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from pathlib import Path
+import re
 import warnings
 
 import numpy as np
@@ -95,6 +96,7 @@ class GvfSettings:
     cmd_vel_topic: str
     velocity: VelocitySettings
     field: FieldSettings = DEFAULT_FIELD_SETTINGS
+    risk_device: str = "cpu"
 
 
 def load_settings(path=CONFIG_PATH):
@@ -104,6 +106,9 @@ def load_settings(path=CONFIG_PATH):
     if not isinstance(gvf_options, dict):
         raise ValueError(f"Expected a YAML mapping in {GVF_CONFIG_PATH}")
     motion_options = dict(data["mppi"])
+    risk_options = data.get("risk", {})
+    if not isinstance(risk_options, dict):
+        raise ValueError("risk must be a YAML mapping")
     retired = {
         "goal_height_weight",
         "height_priority_gap_m",
@@ -111,11 +116,14 @@ def load_settings(path=CONFIG_PATH):
         "xy_guidance_run_m",
         "path_height_weight_m",
         "path_height_deadband_m",
+        "goal_channel_min_gain_m",
+        "goal_channel_step_m",
+        "frontier_min_unknown_cells",
     }
     obsolete = sorted(retired & (gvf_options.keys() | motion_options.keys()))
     if obsolete:
         warnings.warn(
-            "GVF ignores retired height settings: "
+            "GVF ignores retired goal-field settings: "
             + ", ".join(obsolete)
             + ". Use goal_terminal_height_weight in gvf.yaml.",
             UserWarning,
@@ -144,6 +152,7 @@ def load_settings(path=CONFIG_PATH):
         data["topics"]["cmd_vel"],
         VelocitySettings(**motion_options),
         field,
+        risk_options.get("device", "cpu"),
     )
     keys = (
         "frame",
@@ -158,6 +167,8 @@ def load_settings(path=CONFIG_PATH):
         raise ValueError("GVF topics and frames must be nonempty strings")
     if not np.isfinite(settings.body_height_m) or settings.body_height_m <= 0.0:
         raise ValueError("robot.body_height_m must be positive and finite")
+    if not isinstance(settings.risk_device, str) or not re.fullmatch(r"cpu|cuda(?::[0-9]+)?", settings.risk_device):
+        raise ValueError("risk.device must be cpu, cuda or cuda:<index>")
     return settings
 
 

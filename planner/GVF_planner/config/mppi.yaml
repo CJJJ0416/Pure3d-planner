@@ -6,6 +6,8 @@ odom:
   child_frame: base
 robot:
   body_height_m: 0.32
+risk:
+  device: cpu  # CostField [C]，可设为 cuda:0。独立于 CostHead 的设备配置。
 topics:
   manual_goal: /scan/goal
   cost_cloud: /entry/local/cost_cloud

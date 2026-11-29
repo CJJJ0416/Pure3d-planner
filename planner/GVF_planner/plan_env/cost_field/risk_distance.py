@@ -78,11 +78,15 @@ class RiskDistanceField(nn.Module):
         radius = torch.full_like(xyz[..., :1], FOOTPRINT_RADIUS_M)
         return self.static(torch.cat((samples, xyz, radius), dim=-1)).squeeze(-1).tanh()
 
-    @torch.inference_mode()
     def query_support(
         self, graph: SupportGraph, body_xyz, *, body_height: float, context_xy=None
     ) -> np.ndarray:
-        """Return one signed distance in metres per graph node, in node order.
+        """Return one signed distance in metres per graph node, in node order."""
+        return self.query_cells(graph.tomo, graph.cells, body_xyz, body_height=body_height, context_xy=context_xy)
+
+    @torch.inference_mode()
+    def query_cells(self, tomo, cells, body_xyz, *, body_height: float, context_xy=None):
+        """Query the admitted cells in their supplied order, without graph edges.
 
         The checkpoint uses a 6.4 m XY patch and a fixed 0.15 m footprint
         radius. Encode each queried slice separately using observed cost,
@@ -97,19 +101,18 @@ class RiskDistanceField(nn.Module):
         if not np.isfinite(body_height) or body_height < 0:
             raise ValueError("Expected a finite, nonnegative body height")
 
-        tomo = graph.tomo
         center = body[:2] if context_xy is None else np.asarray(context_xy, dtype=float)
         if center.shape != (2,) or not np.isfinite(center).all():
             raise ValueError("Expected a finite CostField context center XY")
         center_xy = tomo.origin + np.rint((center - tomo.origin) / tomo.resolution) * tomo.resolution
-        if not len(graph.xyz):
+        if not len(cells):
             return np.empty(0, dtype=np.float32)
-        xyz, first_node, node_index = np.unique(graph.xyz, axis=0, return_index=True, return_inverse=True)
+        xyz, first_node, node_index = np.unique(tomo.xyz(cells), axis=0, return_index=True, return_inverse=True)
         relative = xyz + [0.0, 0.0, body_height] - [*center_xy, body[2]]
         if (abs(relative[:, :2]) > PATCH_EXTENT_M + 1e-5).any():
             raise ValueError("Support nodes exceed the CostField XY patch")
 
-        layer_ids, layer_index = np.unique(graph.cells[first_node, 0], return_inverse=True)
+        layer_ids, layer_index = np.unique(cells[first_node, 0], return_inverse=True)
         xy = np.rint((center_xy[:, None] + PATCH_AXIS_M - tomo.origin[:, None]) / tomo.resolution).astype(int)
         nx, ny = tomo.ground.shape[1:]
         ix, iy = xy

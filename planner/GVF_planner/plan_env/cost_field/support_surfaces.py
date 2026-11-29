@@ -12,13 +12,23 @@ def _cluster_columns(cloud, columns, tolerance):
     """Keep the highest return and mean A of each separate height cluster."""
     order = np.lexsort((-cloud[:, 2], columns))
     rows, cols = cloud[order], columns[order]
-    peaks = [0]
-    for i in range(1, len(rows)):
-        peak = peaks[-1]
-        # Compare with the cluster peak so a chain of small gaps cannot merge floors.
-        if cols[i] != cols[peak] or rows[peak, 2] - rows[i, 2] > tolerance:
-            peaks.append(i)
-    starts = np.asarray(peaks)
+    current = np.flatnonzero(np.r_[True, cols[1:] != cols[:-1]])
+    end = np.r_[current[1:], len(rows)]
+    peak = current.copy()
+    is_peak = np.zeros(len(rows), dtype=bool)
+    is_peak[current] = True
+    heights = rows[:, 2]
+    compare_dtype = np.result_type(heights[0], tolerance)
+    # Advance every column in parallel. Compare against its cluster peak to
+    # prevent a chain of small gaps from merging distinct surfaces.
+    while len(current):
+        current += 1
+        active = current < end
+        current, end, peak = current[active], end[active], peak[active]
+        separate = (heights[peak] - heights[current]).astype(compare_dtype, copy=False) > tolerance
+        peak[separate] = current[separate]
+        is_peak[peak[separate]] = True
+    starts = np.flatnonzero(is_peak)
     surfaces = rows[starts].astype(np.result_type(rows.dtype, np.float32), copy=True)
     surfaces[:, 3] = np.add.reduceat(rows[:, 3], starts) / np.diff(np.r_[starts, len(rows)])
     return surfaces, cols[starts]

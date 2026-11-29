@@ -63,13 +63,13 @@ ROS 节点依次提交观测、处理盲区接入、调度 MPPI 并发布指令�
 
 [`support_motion.py`](../../traj_utils/support_motion.py) 对机身坐标系速度积分，沿支撑图合法边更新所在节点。速度预测从节点取支撑高度，历史指令在发布前用同一段积分复检。执行层按 20 Hz 刷新当前速度拍。
 
-[`config/gvf.yaml`](../../config/gvf.yaml) 在进程启动时读取，保留支撑准入、选路前视、目标代价和 C 避险等常调参数。Tomogram 分辨率、踏面验证、目标匹配和 A 历史等高级参数取 [FieldSettings](../../config/field_settings.py) 的默认值，也可在 YAML 按原键名覆盖。反向 Dijkstra 的边代价由 XY 边长和边平均 A 决定。多个局部终端各自带有 `剩余 XY 距离 + goal_terminal_height_weight × 剩余绝对高差`，权重默认 `2.0`。原始目标的参考踏面高度取输入 goal 的 Z 减机身高度。将权重设为 `0` 可离线对照只使用 XY 的盒边或前沿目标。
+[`config/gvf.yaml`](../../config/gvf.yaml) 在进程启动时读取，保留支撑准入、选路前视、目标代价和 C 避险等常调参数。Tomogram 分辨率、踏面验证、到达阈值和 A 历史等高级参数取 [FieldSettings](../../config/field_settings.py) 的默认值，也可在 YAML 按原键名覆盖。
 
 `support_cost_limit` 与图上的踏面、落差和对角检查决定支撑的合法性。`risk_clearance_m` 影响软惩罚范围，`risk_direction_gain` 负责混合避险方向，`risk_path_weight` 与 `risk_velocity_weight` 分别控制路径和速度序列的风险代价。C checkpoint 的 6.4 m 编码范围、0.10 m 采样和 0.15 m 足迹沿用训练规格。速度、加速度、jerk、采样数和控制时序使用 [`mppi.yaml`](../../config/mppi.yaml)。
 
-目标以机身 XYZ 输入，减去配置机身高度后，在 Tomogram 按 XYZ 确定目标支撑，再检查支撑的可通行性和连通性。执行层以目标 XY 和脚下的实际支撑高度簇确认到达。同一物理踏面可出现在多个 slice，判定用它的高度簇，沿用 Tomogram 的 2.5 cm 聚类距离。处于另一踏面时继续寻找合法上下楼边。目标支撑未匹配或连通性断开时，由执行状态分别报告 `mppi_unmatched_goal` 和 `mppi_unreachable_goal_support`。
+观测盒用于构建当前支撑图。盒内和盒外的输入目标统一减去机身高度，从 odom 脚下沿合法有向边搜索可达支撑。每个支撑按 `到目标的 XY 距离 + goal_terminal_height_weight × 绝对高差` 排序，权重默认 `2.0`。选定残差最小的支撑后，再用 XY 边长和边平均 A 作边权，反向 Dijkstra 生成引导。楼梯入口或绕障路径可以先横移。滚动观测到达后，从新图重新选终点。
 
-盒外目标使用可达盒边，盒内目标无法直接到达时使用相邻未观测片区的可达前沿。盒内连续升降通道也可参与同一次终端比较。通道沿已确认支撑的合法边扩展，需有至少两次达到 `goal_channel_step_m` 的同向高度进展，且末端须消除至少 `goal_channel_min_gain_m` 的原始高差。当前分别取 `0.015 m` 和 `0.15 m`。入口允许先横移，GVF 将升降通道的价值向后传到入口。滚动观测按最新支撑图重算，到达仍以原目标踏面为准。
+到达判定使用原始目标 XY 和匹配的物理踏面，以实际脚下支撑的 2.5 cm 高度簇确认同层。如果当前支撑已经有最小残差、原目标踏面尚未到达，执行状态报告 `mppi_no_goal_progress`，保持停车并等待新观测。
 
 ### CostHead 与执行历史
 

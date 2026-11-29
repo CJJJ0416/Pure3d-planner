@@ -8,9 +8,7 @@ from ..traj_utils.velocity_history import PlanHistory
 from .observations import CostSnapshot
 
 STOP_TWIST = (0.0, 0.0, 0.0)
-NO_REACHABLE_TARGET = frozenset(
-    ("mppi_no_reachable_frontier", "mppi_no_reachable_exit", "mppi_no_reachable_target")
-)
+NO_REACHABLE_TARGET = frozenset(("mppi_no_goal_progress", "mppi_no_reachable_target"))
 
 
 class VelocityRequest(NamedTuple):

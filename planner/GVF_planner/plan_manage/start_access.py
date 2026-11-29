@@ -97,10 +97,10 @@ class StartAccess:
         return has_support(graph, tail, body_height)
 
 
-def can_attach(graph, body, goal, bounds, body_height, *, targets=None, start_node=None):
+def can_attach(graph, body, goal, body_height, *, targets=None, start_node=None, stationary=False):
     """Check that the first edge of a usable goal field can be entered."""
     if start_node is None:
-        start_node = graph.match_column(body - [0.0, 0.0, body_height], ceiling=body[2])
+        start_node = match_body(graph, body, body_height)
     if start_node < 0:
         return False
 
@@ -109,18 +109,18 @@ def can_attach(graph, body, goal, bounds, body_height, *, targets=None, start_no
         target = graph.xyz[field.successor[start_node]] + [0.0, 0.0, body_height]
         return has_support(graph, sample_segment(body, target), body_height)
 
-    field, _, _ = select_goal_field(
+    field, _, failure = select_goal_field(
         graph,
         (goal,) if targets is None else targets,
         body_height=body_height,
-        bounds=bounds,
         start_node=start_node,
         accept=can_follow,
     )
-    return field is not None
+    # A supported robot can wait for new observations without a blind drive.
+    return field is not None or (stationary and failure == "no_goal_progress")
 
 
-def find_start_access(graph, body, goal, bounds, body_height, state, map_version=None, *, targets=None):
+def find_start_access(graph, body, goal, body_height, state, map_version=None, *, targets=None):
     """Resolve a straight connector from odom to the nearest viable low-cost support."""
     config = replace(CONFIG, cost_limit=graph.tomo.field.start_access_cost_limit)
     xyz = graph.xyz + [0.0, 0.0, body_height]
@@ -148,7 +148,7 @@ def find_start_access(graph, body, goal, bounds, body_height, state, map_version
         anchor = xyz[node]
         connector = StartAccess(origin, anchor, body)
         if connector.allows(graph, sample_segment(body, anchor), body_height) and can_attach(
-            graph, anchor, goal, bounds, body_height, targets=targets
+            graph, anchor, goal, body_height, targets=targets
         ):
             selected = node
             break
@@ -239,12 +239,12 @@ class StartAccessExecution:
         """Return None when MPPI owns control, otherwise this tick's access output."""
         if self.state.completed:
             return None
-        graph, bounds, stamp = snapshot.graph, snapshot.bounds, snapshot.stamp
+        graph, stamp = snapshot.graph, snapshot.stamp
         body = odom.body
         within_connector = self.connector is None or self.connector.contains(body[None])[0]
         start_node = match_body(graph, body, self.body_height)
         attached = within_connector and can_attach(
-            graph, body, goal, bounds, self.body_height, targets=targets, start_node=start_node
+            graph, body, goal, self.body_height, targets=targets, start_node=start_node, stationary=True
         )
         if self.state.origin is None:
             self._resolve_attachment(body, stamp, attached)
@@ -269,7 +269,6 @@ class StartAccessExecution:
             graph,
             body,
             goal,
-            bounds,
             self.body_height,
             state,
             map_version=stamp,

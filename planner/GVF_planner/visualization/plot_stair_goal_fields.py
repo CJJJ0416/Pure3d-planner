@@ -37,7 +37,7 @@ def component_at(graph, start, *, forward=False):
 
 def trace(graph, field, start):
     """沿目标场后继追踪到终点。"""
-    if field.kind != "support_goal" or not np.isfinite(field.value[start]):
+    if field.goal_node < 0 or not np.isfinite(field.value[start]):
         raise ValueError("Both requested targets must resolve to reachable supports")
     nodes = [start]
     while field.successor[nodes[-1]] >= 0:
@@ -46,7 +46,7 @@ def trace(graph, field, start):
         if target not in graph.neighbors[source] or field.value[target] >= field.value[source]:
             raise ValueError("The goal field contains an invalid successor")
         nodes.append(target)
-    if field.value[nodes[-1]] != 0.0:
+    if nodes[-1] != field.goal_node:
         raise ValueError("The successor chain did not reach the support goal")
     return graph.xyz[nodes]
 

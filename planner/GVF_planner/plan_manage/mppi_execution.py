@@ -41,7 +41,6 @@ class MppiExecution:
             graph,
             targets,
             body_height=self.body_height,
-            bounds=bounds,
             start_node=start_node,
             node_cost=score,
         )

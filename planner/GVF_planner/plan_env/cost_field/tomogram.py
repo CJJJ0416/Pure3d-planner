@@ -14,6 +14,30 @@ STOP = len(DIRECTIONS)
 VST_LIMIT = 15.0
 
 
+def _vst_layer_indices(ground, cost):
+    """Select entire slices using VST's normalized layer simplification rule."""
+    count = len(ground)
+    if count <= 2:
+        return list(range(count))
+
+    # In a local Tomogram, unobserved ground is NaN and normalized A uses 1
+    # as the VST barrier. Only use these replacements for the comparisons.
+    ground = np.where(np.isfinite(ground), ground, -np.inf)
+    cost = np.where(np.isfinite(cost), cost, 1.0)
+    kept = [0]
+    last = count - 2
+    for layer in range(1, last):
+        lower = kept[-1]
+        new_support = (ground[layer] > ground[lower]) | (cost[layer] < cost[lower])
+        overwritten_above = ground[layer + 1] > ground[layer]
+        if np.any(new_support & overwritten_above & (cost[layer] < 1.0)):
+            kept.append(layer)
+
+    # VST always retains the penultimate slice and skips the top boundary.
+    kept.append(last)
+    return kept
+
+
 @dataclass
 class Tomogram:
     """原生 Tomogram 栅格容器（ground/cost/分辨率/原点）。"""
@@ -54,7 +78,8 @@ class Tomogram:
         bounds=None,
         height_origin=0.0,
         confirm_surfaces=False,
-        field=DEFAULT_FIELD_SETTINGS
+        field=DEFAULT_FIELD_SETTINGS,
+        simplify_layers=True,
     ):
         """Project measured XYZ as in VST: highest observed point at or below each slice.
 
@@ -63,6 +88,7 @@ class Tomogram:
         An explicit bounds pair uses the exact world-axis-aligned box [lower, upper).
         Slice levels are spaced by height_step relative to height_origin in world Z.
         With confirm_surfaces, each slice uses the highest cluster corroborated by adjacent columns.
+        Disable simplify_layers to inspect the original slices before VST layer selection.
         """
         resolution = field.resolution_m if resolution is None else resolution
         height_step = field.slice_height_step_m if height_step is None else height_step
@@ -133,6 +159,9 @@ class Tomogram:
             total = np.bincount(column[measured], weights=cloud[measured, 3], minlength=size)
             np.divide(total, count, out=cost[layer], where=count > 0)
         ground[~np.isfinite(ground)] = np.nan
+        if simplify_layers:
+            layers = _vst_layer_indices(ground, cost)
+            ground, cost = ground[layers], cost[layers]
         return cls(
             cost.reshape(-1, *shape),
             ground.reshape(-1, *shape),

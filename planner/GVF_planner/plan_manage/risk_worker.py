@@ -46,8 +46,8 @@ def receive(read):
 class RiskWorker:
     """Keep the model loaded across queries and restart after pipe failures."""
 
-    def __init__(self, python, checkpoint):
-        self.command = [python, "-m", __name__, "--checkpoint", str(checkpoint)]
+    def __init__(self, python, checkpoint, device="cpu"):
+        self.command = [python, "-m", __name__, "--checkpoint", str(checkpoint), "--device", device]
         self.process = None
 
     def _start(self):
@@ -67,7 +67,7 @@ class RiskWorker:
             if self.process is None:
                 self._start()
             tomo = graph.tomo
-            # Send the raster so the worker rebuilds the same support-node order.
+            # Derive the same admitted-cell order from the raster on both sides.
             packet = memoryview(
                 encode(
                     cost=tomo.cost,
@@ -119,31 +119,32 @@ class RiskWorker:
 
 def main():
     """命令行入口：启动风险推理 worker。"""
+    import torch
+
     from ..plan_env.cost_field.risk_distance import RiskDistanceField
-    from ..plan_env.cost_field.tomogram import SupportGraph, Tomogram
+    from ..plan_env.cost_field.tomogram import Tomogram
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint", required=True)
+    parser.add_argument("--device", default="cpu")
     args = parser.parse_args()
-    field = RiskDistanceField.from_checkpoint(args.checkpoint)
+    if torch.device(args.device).type == "cuda":
+        # Keep the risk scores close to CPU FP32 before they rank MPPI candidates.
+        torch.backends.cudnn.allow_tf32 = False
+        torch.backends.cuda.matmul.allow_tf32 = False
+    field = RiskDistanceField.from_checkpoint(args.checkpoint, device=args.device)
     while True:
         try:
             packet = receive(sys.stdin.buffer.read)
         except EOFError:
             return
         field_options = FieldSettings(**json.loads(str(packet["field_options"])))
-        graph = SupportGraph(
-            Tomogram(
-                packet["cost"],
-                packet["ground"],
-                packet["origin"],
-                float(packet["resolution"]),
-                True,
-                field_options,
-            )
+        tomo = Tomogram(
+            packet["cost"], packet["ground"], packet["origin"], float(packet["resolution"]), True, field_options,
         )
-        distance = field.query_support(
-            graph, packet["body"], body_height=float(packet["body_height"]), context_xy=packet["center"]
+        distance = field.query_cells(
+            tomo, np.argwhere(tomo.admitted), packet["body"],
+            body_height=float(packet["body_height"]), context_xy=packet["center"],
         )
         sys.stdout.buffer.write(encode(distance=distance))
         sys.stdout.buffer.flush()

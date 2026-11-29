@@ -42,7 +42,7 @@ def plot(snapshot, output, xy):
 
     requested = [float(support_z[0]) + height, float(support_z[-1]) + height, float(manual[2])]
     fields = [
-        build_goal_field(graph, [*xy, z], body_height=height, bounds=bounds, start_node=start)
+        build_goal_field(graph, [*xy, z], body_height=height, start_node=start)
         for z in requested
     ]
     if fields[2].goal_node >= 0:

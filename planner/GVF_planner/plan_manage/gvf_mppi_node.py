@@ -43,7 +43,7 @@ class GvfMppiNode(Node):
         self.frame = args.frame or config.frame
         self.body_height = config.body_height_m if args.body_height is None else args.body_height
         self.pool = ThreadPoolExecutor(max_workers=1)
-        self.worker = RiskWorker(args.network_python, args.checkpoint)
+        self.worker = RiskWorker(args.network_python, args.checkpoint, device=config.risk_device)
         self.observations = ObservationBuffer(
             self.frame, config.odom_child_frame, config.field, self.get_logger()
         )

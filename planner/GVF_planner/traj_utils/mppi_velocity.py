@@ -19,7 +19,7 @@ class VelocityDebug:
     seed_xyz: np.ndarray
     center_xyz: np.ndarray
     batches: tuple[tuple[np.ndarray, np.ndarray], ...]
-    goal_kind: str = "support_goal"
+    goal_kind: str
 
 
 @dataclass(frozen=True)
