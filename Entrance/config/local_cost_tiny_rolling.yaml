@@ -1,0 +1,51 @@
+# terrain-gentle 仿真使用的三条件 Tiny 整窗 Cost 配置。
+# ./Entrance/shell/total_terminal.sh --scene terrain-gentle --flight-type 1 --manual-goal-backend gvf_mppi --cost-config Entrance/config/local_cost_tiny_rolling.yaml
+input_scope: local_voxel_box
+cloud_topic: /livox/lidar                    # Gazebo 雷达原始点云
+grid_map.cloud_is_world: false              # 按扫描时间用真值 TF 转到 world
+registration_mode: gazebo_truth           # 仿真优先 state_from_gazebo 的绝对位姿
+odom_topic: /Odometry_gazebo               # 局部盒子跟随 world -> base 真值
+body_frame: base
+registration_wait_s: 0.3                  # 等待同时间戳位姿的最大 wall 时间
+registration_max_gap_s: 0.2               # 位姿插值允许的最大采样间隔
+box_size_m: [6.0, 6.0, 5.0]                # 局部盒子尺寸：长、宽、高（米）
+box_shift_m: 0.2                           # 盒子相对机身的平移（米）
+max_pose_age_s: 0.5                        # 位姿过期阈值（秒）
+cache_publish_hz: 2.0                      # 缓存点云发布频率（Hz）
+frame: world                               # 输出代价使用的世界坐标系
+source_frame: laser_livox                  # Gazebo 雷达点云坐标系
+use_sim_time: true                         # 使用 Gazebo /clock
+voxel_m: 0.05                              # 体素边长（米）
+max_voxels: 500000                         # 单次最多保留的体素数
+context_mode: rolling_window               # 每份有效快照整窗调用一次 Utonia
+period_s: 0.0                              # 0 按版本事件启动，正数设置最短启动间隔（秒）
+max_input_age_s: 1.0                       # 输入点云最大允许延迟（秒）
+max_result_age_s: 2.0                      # 结果最大允许延迟（秒）
+core_size_m: [6.0, 6.0, 5.0]               # 只发布中心区内的代价（米）
+context_m: 1.0                             # 每侧外扩 1 m，编码窗口 8 × 8 × 7 m
+condition: [0.5, 0.4, 0.2]                 # clearance_min (m), slope_max (rad), step_max (m)
+# 显示用的降采样体素与点数上限；removed_* 控制被 KNN 过滤掉的点如何显示。
+display_voxel_m: 0.1
+display_max_points: 30000
+display_hz: 1.0
+# KNN 离群点过滤，实现在 utils/Filter/knn.py；同时满足统计离群和半径邻域稀疏时删除。
+knn_filter:
+  enabled: true
+  backend: cuda                # cuda: 常驻 cost worker，cpu: ROS 侧 KD-tree
+  method: conservative
+  k: 16                        # 邻居数
+  alpha: 2.0                   # 距离阈值系数
+  radius_m: 0.15               # 搜索半径（米）
+  min_other_neighbors: 3       # 半径内除自身以外的最少邻居数
+  workers: 4                   # 并行线程数
+  removed_display_max_points: 2000
+# 推理进程：使用独立 conda 环境中的 Python，避免与 ROS Python 依赖冲突。
+network_python: /home/cjh/miniconda3/envs/pure3d-ptv3/bin/python
+device: cuda:0                 # 推理设备
+output_root: outputs/entry_local
+model: tiny
+models:
+  tiny:
+    checkpoint: runs/best.pt
+    expected_epoch: 27
+    expected_encoder: utonia_tiny

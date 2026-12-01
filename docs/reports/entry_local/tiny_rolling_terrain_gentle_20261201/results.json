@@ -1,0 +1,775 @@
+{
+  "startup": {
+    "state": "ready",
+    "ros_domain_id": 197,
+    "scene": "terrain-gentle",
+    "flight_type": 1,
+    "manual_goal_backend": "gvf_mppi",
+    "cost_config": "Entrance/config/local_cost_tiny_rolling.yaml",
+    "publishers": {
+      "/clock": 1,
+      "/cmd_vel": 1,
+      "/entry/local/cost_cloud": 1,
+      "/pure_path": 0
+    }
+  },
+  "entry_timing": {
+    "rolling": {
+      "run": "outputs/entry_local/terminal_20261201_220148_770508",
+      "scene": "terrain-gentle",
+      "flight_type": 1,
+      "frame": "laser_livox",
+      "mode": "rolling_window",
+      "trigger": "revision",
+      "period_s": 0.0,
+      "model": {
+        "checkpoint": "runs/best.pt",
+        "sha256": "a1a5ae18e5e01053d32f1553361756a44cfee12a6af7c50b953c6958f3649a3d",
+        "epoch": 27,
+        "condition": [
+          0.5,
+          0.4,
+          0.2
+        ],
+        "window_mode": "rolling_window",
+        "core_size_m": [
+          6.0,
+          6.0,
+          5.0
+        ],
+        "context_m": 1.0
+      },
+      "status": {
+        "valid": true,
+        "error": null,
+        "accepted_scans": 1400,
+        "received_scans": 1400,
+        "registration_dropped": 0,
+        "cost_points": 31519,
+        "cache_refreshes": 1
+      },
+      "warmup_valid_jobs_excluded": 10,
+      "completed_rows": 1677,
+      "timed_publishes": 1666,
+      "encoder_calls_all_valid": {
+        "1": 1676
+      },
+      "timings": {
+        "encoding_ms": {
+          "samples": 1666,
+          "p50": 31.421886999851267,
+          "p95": 44.70073599964053
+        },
+        "correspondence_ms": {
+          "samples": 1666,
+          "p50": 0.18326600002183113,
+          "p95": 0.599881250082035
+        },
+        "head_ms": {
+          "samples": 1666,
+          "p50": 3.4852630001296347,
+          "p95": 6.002207999472375
+        },
+        "predictor_ms": {
+          "samples": 1666,
+          "p50": 36.568575500041334,
+          "p95": 51.71342974995241
+        },
+        "cuda_knn_ms": {
+          "samples": 1666,
+          "p50": 8.319271500113246,
+          "p95": 12.640322500146794
+        },
+        "submit_to_result_ms": {
+          "samples": 1666,
+          "p50": 54.65782049986956,
+          "p95": 75.10224199950244
+        },
+        "scan_wait_to_snapshot_ms": {
+          "samples": 1666,
+          "p50": 0.9182559997498174,
+          "p95": 85.11186224995981
+        },
+        "scan_to_cost_publish_ms": {
+          "samples": 1666,
+          "p50": 89.49980549959946,
+          "p95": 178.49577850029164
+        },
+        "query_points": {
+          "samples": 1666,
+          "p50": 26810.5,
+          "p95": 35529.0
+        },
+        "context_points": {
+          "samples": 1666,
+          "p50": 40302.0,
+          "p95": 51713.0
+        }
+      }
+    },
+    "archived_comparison": {
+      "run": "outputs/entry_local/terminal_20261201_141025_969299",
+      "scene": "terrain-gentle",
+      "flight_type": 1,
+      "frame": "laser_livox",
+      "mode": "stable_core",
+      "trigger": "revision",
+      "period_s": 0.0,
+      "model": {
+        "checkpoint": "weights/cost/cost_full3d_tiny_unfrozen50_20261113/best.pt",
+        "sha256": "cd6c8dc3114a72a1ae5fbd283fdf54ed12595a21a44a13f26157c40a7cea7c50",
+        "epoch": 49,
+        "condition": [
+          0.5,
+          0.4,
+          0.2,
+          0.0
+        ],
+        "window_mode": null,
+        "core_size_m": [
+          4.0,
+          4.0,
+          3.0
+        ],
+        "context_m": 1.0
+      },
+      "status": {
+        "valid": false,
+        "error": null,
+        "accepted_scans": 2314,
+        "received_scans": 2315,
+        "registration_dropped": 1,
+        "cost_points": 15130,
+        "cache_refreshes": 2
+      },
+      "warmup_valid_jobs_excluded": 10,
+      "completed_rows": 1459,
+      "timed_publishes": 1448,
+      "encoder_calls_all_valid": {
+        "0": 2,
+        "1": 3,
+        "2": 33,
+        "4": 44,
+        "5": 14,
+        "6": 87,
+        "7": 180,
+        "8": 346,
+        "9": 166,
+        "10": 222,
+        "11": 152,
+        "12": 79,
+        "13": 29,
+        "14": 26,
+        "15": 35,
+        "16": 31,
+        "17": 9
+      },
+      "timings": {
+        "encoding_ms": {
+          "samples": 1448,
+          "p50": 146.23297399975854,
+          "p95": 238.30409009929096
+        },
+        "correspondence_ms": {
+          "samples": 1448,
+          "p50": 0.11648200006675324,
+          "p95": 0.2631409498917492
+        },
+        "head_ms": {
+          "samples": 1448,
+          "p50": 13.034838999828935,
+          "p95": 25.20812535094592
+        },
+        "predictor_ms": {
+          "samples": 1448,
+          "p50": 170.3795184998853,
+          "p95": 275.14095585020186
+        },
+        "cuda_knn_ms": {
+          "samples": 1448,
+          "p50": 10.014687499733554,
+          "p95": 16.897863899703207
+        },
+        "submit_to_result_ms": {
+          "samples": 1448,
+          "p50": 186.69948249998924,
+          "p95": 296.1063025501516
+        },
+        "scan_wait_to_snapshot_ms": {
+          "samples": 1448,
+          "p50": 59.761614500075666,
+          "p95": 131.6260315496038
+        },
+        "scan_to_cost_publish_ms": {
+          "samples": 1448,
+          "p50": 288.3374510001886,
+          "p95": 413.21627464972147
+        },
+        "query_points": {
+          "samples": 1448,
+          "p50": 22823.0,
+          "p95": 34757.84999999999
+        },
+        "context_points": {
+          "samples": 1448,
+          "p50": 62572.5,
+          "p95": 93944.4
+        }
+      }
+    },
+    "comparison_scope": "Historical runs in the same scene with different snapshots, checkpoint weights, and context bounds."
+  },
+  "gvf_observation": {
+    "duration_host_s": 22,
+    "initial_xyz": [
+      5.569949156881102,
+      11.029415812179924,
+      3.068741923853756
+    ],
+    "final_xyz": [
+      1.0808992745294115,
+      12.657221517368363,
+      3.077431043038516
+    ],
+    "xy_displacement_m": 4.775072801548241,
+    "xy_path_length_m": 8.550042859524076,
+    "max_linear_x_mps": 1.0,
+    "final_command": [
+      -0.05935288161330507,
+      -0.08125823573601765,
+      -1.3636459577331734
+    ],
+    "trajectory_updates": 132,
+    "cost_messages": 184,
+    "final_phase": "mppi_tracking",
+    "goals_observed": [
+      [
+        -8.421099662780762,
+        -4.830879211425781,
+        4.79123067855835
+      ]
+    ],
+    "phases": [
+      {
+        "phase": "mppi_tracking",
+        "elapsed_s": 0.9817858010001146,
+        "hold": false,
+        "position": [
+          5.569949156881102,
+          11.029415812179924,
+          3.068741923853756
+        ]
+      },
+      {
+        "phase": "waiting_for_plan",
+        "elapsed_s": 10.598243051999816,
+        "hold": true,
+        "position": [
+          1.183111588493896,
+          14.337409926914745,
+          3.0724119391529885
+        ]
+      },
+      {
+        "phase": "mppi_waiting_for_plan",
+        "elapsed_s": 10.757749554999464,
+        "hold": true,
+        "position": [
+          1.1323828601240542,
+          14.385821995863953,
+          3.0753310679406565
+        ]
+      },
+      {
+        "phase": "mppi_tracking",
+        "elapsed_s": 10.93045327100026,
+        "hold": false,
+        "position": [
+          1.1066964333526415,
+          14.416106471266911,
+          3.072730667944878
+        ]
+      }
+    ],
+    "cost_samples": [
+      {
+        "points": 19962,
+        "cost_percentiles": [
+          0.00040936562727438285,
+          0.015296077355742455,
+          0.7175548851490021,
+          0.9999950397014618
+        ],
+        "near_body_height_support_count": 0,
+        "near_body_height_support_cost_p50": null
+      },
+      {
+        "points": 20254,
+        "cost_percentiles": [
+          0.0005596773698925972,
+          0.023856034502387047,
+          0.7407615661621092,
+          0.9999986886978149
+        ],
+        "near_body_height_support_count": 0,
+        "near_body_height_support_cost_p50": null
+      },
+      {
+        "points": 20654,
+        "cost_percentiles": [
+          0.0005228769092354924,
+          0.020729536190629005,
+          0.7229450881481155,
+          0.9999960589408875
+        ],
+        "near_body_height_support_count": 10545,
+        "near_body_height_support_cost_p50": 0.01088857650756836
+      },
+      {
+        "points": 21595,
+        "cost_percentiles": [
+          0.0005154078593477607,
+          0.02058040164411068,
+          0.7182695388793942,
+          0.999997034072876
+        ],
+        "near_body_height_support_count": 10497,
+        "near_body_height_support_cost_p50": 0.03882816806435585
+      },
+      {
+        "points": 22224,
+        "cost_percentiles": [
+          0.0005690395890269428,
+          0.028312315233051777,
+          0.7433617174625391,
+          0.9999983310699463
+        ],
+        "near_body_height_support_count": 10634,
+        "near_body_height_support_cost_p50": 0.0239370446652174
+      },
+      {
+        "points": 22516,
+        "cost_percentiles": [
+          0.0006935879791853949,
+          0.04157400131225586,
+          0.7668975591659546,
+          0.9999990463256836
+        ],
+        "near_body_height_support_count": 10740,
+        "near_body_height_support_cost_p50": 0.05298234522342682
+      },
+      {
+        "points": 22969,
+        "cost_percentiles": [
+          0.0006641815882176161,
+          0.02733512595295906,
+          0.8636433482170105,
+          1.0
+        ],
+        "near_body_height_support_count": 10910,
+        "near_body_height_support_cost_p50": 0.012017514556646347
+      },
+      {
+        "points": 23093,
+        "cost_percentiles": [
+          0.0005910340580157936,
+          0.049820952117443085,
+          0.9999997615814209,
+          1.0
+        ],
+        "near_body_height_support_count": 10908,
+        "near_body_height_support_cost_p50": 0.015075931325554848
+      },
+      {
+        "points": 22970,
+        "cost_percentiles": [
+          0.0006760249671060592,
+          0.061006899923086166,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 10909,
+        "near_body_height_support_cost_p50": 0.01824023388326168
+      },
+      {
+        "points": 22742,
+        "cost_percentiles": [
+          0.0005639599839923903,
+          0.07239316403865814,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 10942,
+        "near_body_height_support_cost_p50": 0.01897282525897026
+      },
+      {
+        "points": 21565,
+        "cost_percentiles": [
+          0.0005907495855353772,
+          0.09296770393848419,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 10643,
+        "near_body_height_support_cost_p50": 0.022699840366840363
+      },
+      {
+        "points": 21196,
+        "cost_percentiles": [
+          0.0007944279932416975,
+          0.10474039241671562,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 10539,
+        "near_body_height_support_cost_p50": 0.03557136282324791
+      },
+      {
+        "points": 21227,
+        "cost_percentiles": [
+          0.0007363550772424787,
+          0.1346755176782608,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 10611,
+        "near_body_height_support_cost_p50": 0.04274112731218338
+      },
+      {
+        "points": 21308,
+        "cost_percentiles": [
+          0.000725715167936869,
+          0.15892264246940613,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 10309,
+        "near_body_height_support_cost_p50": 0.062403976917266846
+      },
+      {
+        "points": 22035,
+        "cost_percentiles": [
+          0.0006315899430774152,
+          0.16665980219841003,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 10314,
+        "near_body_height_support_cost_p50": 0.07466328144073486
+      },
+      {
+        "points": 22013,
+        "cost_percentiles": [
+          0.0008906722767278553,
+          0.1951066255569458,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 9975,
+        "near_body_height_support_cost_p50": 0.1036311462521553
+      },
+      {
+        "points": 22424,
+        "cost_percentiles": [
+          0.0008874582126736641,
+          0.20461886376142502,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 9896,
+        "near_body_height_support_cost_p50": 0.1099410206079483
+      },
+      {
+        "points": 23087,
+        "cost_percentiles": [
+          0.0014387663686648007,
+          0.2079337239265442,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 10007,
+        "near_body_height_support_cost_p50": 0.1031646803021431
+      },
+      {
+        "points": 24201,
+        "cost_percentiles": [
+          0.0020264582708477974,
+          0.2210599035024643,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 10110,
+        "near_body_height_support_cost_p50": 0.0967516154050827
+      },
+      {
+        "points": 24651,
+        "cost_percentiles": [
+          0.002795629436150193,
+          0.22758547961711884,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 10238,
+        "near_body_height_support_cost_p50": 0.05791226029396057
+      },
+      {
+        "points": 25104,
+        "cost_percentiles": [
+          0.002148740866687149,
+          0.22330684214830399,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 10364,
+        "near_body_height_support_cost_p50": 0.04486747086048126
+      },
+      {
+        "points": 25302,
+        "cost_percentiles": [
+          0.0031694515608251097,
+          0.20448166131973267,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 10479,
+        "near_body_height_support_cost_p50": 0.020535966381430626
+      },
+      {
+        "points": 26633,
+        "cost_percentiles": [
+          0.0019274207763373852,
+          0.19353023171424866,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 10775,
+        "near_body_height_support_cost_p50": 0.016308091580867767
+      },
+      {
+        "points": 26867,
+        "cost_percentiles": [
+          0.002610526769421995,
+          0.2025149017572403,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 10925,
+        "near_body_height_support_cost_p50": 0.015969661995768547
+      },
+      {
+        "points": 27211,
+        "cost_percentiles": [
+          0.0022662378614768386,
+          0.19914646446704865,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 11000,
+        "near_body_height_support_cost_p50": 0.016402913257479668
+      },
+      {
+        "points": 27408,
+        "cost_percentiles": [
+          0.002027721260674298,
+          0.18947133421897888,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 11005,
+        "near_body_height_support_cost_p50": 0.016820181161165237
+      },
+      {
+        "points": 28489,
+        "cost_percentiles": [
+          0.0017616800731047988,
+          0.21800188720226288,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 10814,
+        "near_body_height_support_cost_p50": 0.030652213841676712
+      },
+      {
+        "points": 29096,
+        "cost_percentiles": [
+          0.0017570874188095331,
+          0.21757996827363968,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 10536,
+        "near_body_height_support_cost_p50": 0.04262213408946991
+      },
+      {
+        "points": 29193,
+        "cost_percentiles": [
+          0.001782321254722774,
+          0.2148573100566864,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 10554,
+        "near_body_height_support_cost_p50": 0.04480358958244324
+      },
+      {
+        "points": 29457,
+        "cost_percentiles": [
+          0.0020483266562223434,
+          0.21393874287605286,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 10347,
+        "near_body_height_support_cost_p50": 0.04736393317580223
+      },
+      {
+        "points": 29547,
+        "cost_percentiles": [
+          0.0019205154152587057,
+          0.2115047425031662,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 10370,
+        "near_body_height_support_cost_p50": 0.0495416596531868
+      },
+      {
+        "points": 29646,
+        "cost_percentiles": [
+          0.0016925337258726358,
+          0.21167495846748352,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 10389,
+        "near_body_height_support_cost_p50": 0.04822821542620659
+      },
+      {
+        "points": 29789,
+        "cost_percentiles": [
+          0.0017673025839030742,
+          0.21037666499614716,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 10389,
+        "near_body_height_support_cost_p50": 0.04958854988217354
+      },
+      {
+        "points": 29817,
+        "cost_percentiles": [
+          0.001673029107041657,
+          0.20991231501102448,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 10396,
+        "near_body_height_support_cost_p50": 0.05066915974020958
+      },
+      {
+        "points": 29967,
+        "cost_percentiles": [
+          0.0016827796818688514,
+          0.20658528804779053,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 10395,
+        "near_body_height_support_cost_p50": 0.04777152091264725
+      },
+      {
+        "points": 30108,
+        "cost_percentiles": [
+          0.0016635780979413542,
+          0.2094687595963478,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 10396,
+        "near_body_height_support_cost_p50": 0.04640861600637436
+      },
+      {
+        "points": 30331,
+        "cost_percentiles": [
+          0.0015167053206823766,
+          0.20777557790279388,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 10397,
+        "near_body_height_support_cost_p50": 0.04470091313123703
+      },
+      {
+        "points": 30304,
+        "cost_percentiles": [
+          0.0012830179475713526,
+          0.20774488151073456,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 10053,
+        "near_body_height_support_cost_p50": 0.054145537316799164
+      },
+      {
+        "points": 30590,
+        "cost_percentiles": [
+          0.0011821720516309142,
+          0.2031690925359726,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 9703,
+        "near_body_height_support_cost_p50": 0.05911475047469139
+      },
+      {
+        "points": 30672,
+        "cost_percentiles": [
+          0.0010426976426970215,
+          0.20275017619132996,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 9701,
+        "near_body_height_support_cost_p50": 0.05868257209658623
+      },
+      {
+        "points": 30690,
+        "cost_percentiles": [
+          0.0011052865127567201,
+          0.19122789800167084,
+          0.9999998807907104,
+          1.0
+        ],
+        "near_body_height_support_count": 9207,
+        "near_body_height_support_cost_p50": 0.0750209167599678
+      },
+      {
+        "points": 30518,
+        "cost_percentiles": [
+          0.0009156039537629113,
+          0.18487060070037842,
+          0.9999998807907104,
+          1.0
+        ],
+        "near_body_height_support_count": 8854,
+        "near_body_height_support_cost_p50": 0.07664357870817184
+      },
+      {
+        "points": 30555,
+        "cost_percentiles": [
+          0.0010677664075046777,
+          0.18289780616760254,
+          1.0,
+          1.0
+        ],
+        "near_body_height_support_count": 8606,
+        "near_body_height_support_cost_p50": 0.09007754921913147
+      }
+    ],
+    "publishers": {
+      "/entry/local/cost_cloud": 1,
+      "/cmd_vel": 1,
+      "/scan/gvf/mppi_trajectory": 1
+    }
+  }
+}
