@@ -12,7 +12,8 @@ import point_transformer_v3 as ptv3
 import torch
 from torch.utils.data import Dataset, DataLoader
 
-from utils.Traversability.data.sliced import progress
+from utils.Traversability.conditions import condition_names
+from utils.Traversability.data.sliced import progress, validate_scene_conditions
 from utils.Traversability.models.sliced import SlicedCostHead
 from utils.Traversability.training.condition_response import response_totals
 from utils.Traversability.training.decoupling import decoupling_loss, scene_result, macro
@@ -117,6 +118,9 @@ class CachedSlices(Dataset):
         self.meta = read_json(self.root / "manifest.json")
         self.scenes = {s["id"]: s for s in self.meta["scenes"]}
         self.rows = [b for b in self.meta["blocks"] if b["split"] == split]
+        condition_names(config)
+        for name in {row["scene"] for row in self.rows}:
+            validate_scene_conditions(self.root / name, self.scenes[name])
         self.bank = bank
         self.arrays = {}
 
@@ -190,7 +194,8 @@ def device_batch(batch, config):
 def evaluate(head, config, split, export=None):
     """评估切片模型并导出预测/响应。"""
     head.eval()
-    records = defaultdict(lambda: dict(absolute=0.0, count=0, response=np.zeros((4, 10), np.float64)))
+    names = condition_names(config)
+    records = defaultdict(lambda: dict(absolute=0.0, count=0, response=np.zeros((len(names), 10), np.float64)))
     regional = np.zeros((2, 2), np.float64)
     predictions = {}
     for bank in range(2):
@@ -217,7 +222,7 @@ def evaluate(head, config, split, export=None):
                     if name not in predictions:
                         predictions[name] = np.empty(data.scenes[name]["points"], np.float32)
                     predictions[name][b["point_index"][i]] = prediction[mask, 3].cpu().numpy()
-    per_scene = {name: scene_result(r) for name, r in records.items()}
+    per_scene = {name: scene_result(r, names) for name, r in records.items()}
     result = macro(list(per_scene.values()))
     result.update(
         per_scene=per_scene,

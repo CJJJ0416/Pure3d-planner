@@ -134,7 +134,39 @@ def travKernel(
     n_row, n_col, half_kernel_size,
     interval_min, interval_free, step_cross, step_stand, standable_th, cost_barrier
     ):
-    trav_kernel = cp.ElementwiseKernel(
+    stand_check = string.Template(
+        """
+        int standable_grids = 0;
+        for ( int dy = -${half}; dy <= ${half}; dy++ )
+        {
+            for ( int dx = -${half}; dx <= ${half}; dx++ )
+            {
+                int idx = getIdxRelative(i, dx, dy);
+                if ( idx >= 0 && grad_mag_sq[idx] < ${step_stand_sq} )
+                    standable_grids += 1;
+            }
+        }
+        if ( standable_grids < ${threshold} )
+        {
+            trav_cost[i] = ${cost_barrier};
+            return;
+        }
+        """
+    ).substitute(half=half_kernel_size, step_stand_sq=step_stand ** 2, threshold=standable_th,
+                 cost_barrier=cost_barrier)
+    return _travKernel(n_row, n_col, interval_min, interval_free, step_cross, step_stand,
+                       cost_barrier, stand_check)
+
+
+def travKernelWithoutStandCheck(
+    n_row, n_col, interval_min, interval_free, step_cross, step_stand, cost_barrier
+):
+    return _travKernel(n_row, n_col, interval_min, interval_free, step_cross, step_stand, cost_barrier)
+
+
+def _travKernel(n_row, n_col, interval_min, interval_free, step_cross, step_stand,
+                cost_barrier, stand_check=""):
+    return cp.ElementwiseKernel(
         in_params='raw U interval, raw U grad_mag_sq, raw U grad_mag_max',
         out_params='raw U trav_cost',
         preamble=utils_map(n_row, n_col),
@@ -156,25 +188,8 @@ def travKernel(
             {
                 if ( grad_mag_max[i] <= ${step_cross_sq} )
                 {
-                    int standable_grids = 0;
-                    for ( int dy = -${half_kernel_size}; dy <= ${half_kernel_size}; dy++ ) 
-                    {
-                        for ( int dx = -${half_kernel_size}; dx <= ${half_kernel_size}; dx++ ) 
-                        {
-                            int idx = getIdxRelative(i, dx, dy);
-                            if ( idx < 0 )
-                                continue;
-                            if ( grad_mag_sq[idx] < ${step_stand_sq} )
-                                standable_grids += 1;
-                        }
-                    }
-                    if ( standable_grids < ${standable_th} )
-                    {
-                        trav_cost[i] = ${cost_barrier};
-                        return;
-                    }
-                    else
-                        trav_cost[i] += 20 * grad_mag_max[i] / ${step_cross_sq};
+                    ${stand_check}
+                    trav_cost[i] += 20 * grad_mag_max[i] / ${step_cross_sq};
                 }
                 else
                 {
@@ -184,18 +199,15 @@ def travKernel(
             } 
             '''
         ).substitute(
-            half_kernel_size=half_kernel_size,
             interval_min=interval_min,
             interval_free=interval_free,
             step_cross_sq=step_cross ** 2,
             step_stand_sq=step_stand ** 2,
-            standable_th=standable_th,
+            stand_check=stand_check,
             cost_barrier=cost_barrier
         ),
         name='trav_kernel'
     )
-                            
-    return trav_kernel
 
 
 def inflationKernel(n_row, n_col, half_kernel_size):

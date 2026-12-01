@@ -31,7 +31,7 @@ def main():
                 cfg = load_config(args.config)
             predictor = BlockCostPredictor(cfg['checkpoint'], cfg['condition'], cfg['core_size_m'],
                                            cfg['context_m'], cfg['device'], cfg['expected_epoch'],
-                                           cfg.get('expected_encoder', 'utonia_small'))
+                                           cfg.get('expected_encoder', 'utonia_small'), cfg.get('context_mode'))
             knn = None
             if cfg.get('input_scope') == 'local_voxel_box':
                 from common.mapping.local_map import ContextSnapshot
@@ -70,7 +70,7 @@ def main():
                     _, prediction, report = empty_filtered_prediction(prepared)
                 else:
                     prediction, report = predictor.predict(coord, force_full=request.get('force_full', False),
-                        query_range=request.get('query_range'), query_indices=queries)
+                        query_range=request.get('query_range'), query_indices=queries, context_metadata=metadata)
             if prepared is not None:
                 atomic_npy(request['knn_mask'], prepared.context_keep)
             atomic_npy(request['output'], prediction)
@@ -80,7 +80,7 @@ def main():
                 cuda_peak_allocated_bytes=predictor.torch.cuda.max_memory_allocated(),
                 cuda_peak_reserved_bytes=predictor.torch.cuda.max_memory_reserved(),
                 scope='worker cumulative peak since initialization')
-            if cfg.get('input_scope') == 'local_voxel_box':
+            if cfg.get('input_scope') == 'local_voxel_box' and cfg.get('context_mode') != 'rolling_window':
                 from common.mapping.core import block_name
                 meta = metadata
                 if meta.get('retained_core_lower') is not None:

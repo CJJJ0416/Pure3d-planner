@@ -1,25 +1,23 @@
 {
   "architecture": "full3d_small_frozen_cost_v1",
   "seed": 2026111400,
-  "fixed_data": "datasets/cost_sliced_tiny_local50_20261113",
-  "data": "datasets/cost_full3d_small_frozen_e50_s2026111400",
-  "output": "runs/cost/cost_full3d_small_frozen_e50_s2026111400",
+  "fixed_data": "datasets/cost_full3d_small_fixed_3cond/prepared",
+  "data": "datasets/cost_full3d_small_frozen_3cond_e50_s2026111400",
+  "output": "runs/cost/cost_full3d_small_frozen_3cond_e50_s2026111400",
   "generator_config": "Simulator/geneator/wfc_capability_dr.json",
   "generator_python": "/home/cjh/miniconda3/envs/pure3d-ptv3/bin/python",
   "geometry_python": "/home/cjh/glocal2-nav/.venv/bin/python",
   "neural_python": "/home/cjh/miniconda3/envs/pure3d-ptv3/bin/python",
-  "teacher_config": "third_party_lib/vst_global_planner/configs/teacher_building.json",
+  "teacher_config": "third_party_lib/vst_global_planner/configs/teacher_building_3d.json",
   "condition_names": [
     "clearance_min",
     "slope_max",
-    "step_max",
-    "stand_ratio"
+    "step_max"
   ],
   "condition_scale": [
     1.0,
     0.5,
-    0.3,
-    1.0
+    0.3
   ],
   "condition_ranges": [
     [
@@ -33,10 +31,6 @@
     [
       0.08,
       0.55
-    ],
-    [
-      0.02,
-      0.5
     ]
   ],
   "encoder": {
@@ -76,7 +70,6 @@
   "smooth_l1_beta": 0.1,
   "condition_difference_weight": 2.0,
   "parameter_weights": [
-    1.0,
     1.0,
     1.0,
     1.0

@@ -2,10 +2,8 @@
 
 from itertools import combinations
 import numpy as np
-from scipy.ndimage import uniform_filter
-from utils.Traversability.data.teacher_conditions import FIXED
 
-NAMES = ["clearance_min", "slope_max", "step_max", "stand_ratio"]
+from utils.Traversability.conditions import CONDITION_NAMES
 
 
 def nine_values(lo, hi, center, offsets):
@@ -36,31 +34,38 @@ def dominant(values, lo, hi):
 
 def condition_banks(teacher, seed, ranges, region, training):
     """生成两个条件 bank 及 nominal/单参数 profile 列，供切片标签生成使用。"""
+    if ranges.shape != (len(CONDITION_NAMES), 2):
+        raise ValueError("condition_ranges must contain one [min, max] pair per condition")
     rng = np.random.default_rng(np.random.SeedSequence([seed, 44401]))
-    profiles = [
-        dict(id=name, condition=c)
-        for name, c in zip(["nominal", "low_stand", "strict_stand", "relaxed"], FIXED)
-    ]
+    fixed_profiles = (
+        ("nominal", [0.5, 0.4, 0.3]),
+        ("strict_slope", [0.5, 0.25, 0.3]),
+        ("strict_step", [0.5, 0.4, 0.15]),
+        ("relaxed", [0.5, 0.6, 0.4]),
+    )
+    profiles = [dict(id=name, condition=c) for name, c in fixed_profiles]
+    fixed_count = len(profiles)
     banks = []
     grad = teacher.grad_sq.get()
     maximum = teacher.grad_max.get()
     valid = teacher.valid_ground.get() & (teacher.interval.get() >= 0.5) & region
-    pairs = [list(combinations(range(4 + 9 * p, 13 + 9 * p), 2)) for p in range(4)]
+    pairs = [
+        list(combinations(range(fixed_count + 9 * p, fixed_count + 9 * (p + 1)), 2))
+        for p in range(len(CONDITION_NAMES))
+    ]
     for bank in range(2):
-        anchor = np.array([0.5, 0.6, 0.4, 0.05]) if bank == 0 else rng.uniform(ranges[:, 0], ranges[:, 1])
+        anchor = (
+            np.array([0.5, 0.6, 0.4])
+            if bank == 0
+            else rng.uniform(ranges[:, 0], ranges[:, 1])
+        )
         flat = (1.2 * teacher.resolution * np.tan(anchor[1])) ** 2
         step_values = np.sqrt(maximum[valid & (grad > flat)])
         slope_values = np.arctan(np.sqrt(grad[valid]) / (1.2 * teacher.resolution))
-        counts = np.rint(
-            uniform_filter((grad < flat).astype(np.float32), size=(1, 7, 7), mode="constant") * 49
-        )
-        step_region = valid & (grad > flat) & (maximum <= anchor[2] ** 2)
-        thresholds = (counts[step_region] + 2) / 49
         centers = [
             None,
             dominant(slope_values, *ranges[1]),
             dominant(step_values, *ranges[2]),
-            dominant(thresholds, *ranges[3]),
         ]
         offsets = [
             None,
@@ -74,23 +79,18 @@ def condition_banks(teacher, seed, ranges, region, training):
                 if training
                 else [-0.06, -0.03, -0.01, 0, 0.01, 0.03, 0.06]
             ),
-            (
-                np.array([-1.25, -0.75, -0.25, 0, 0.25, 0.75, 1.25]) / 49
-                if training
-                else np.array([-1.1, -0.6, -0.2, 0, 0.2, 0.6, 1.1]) / 49
-            ),
         ]
-        columns = list(range(4))
-        for p, column in enumerate([0, 1, 2, 4]):
+        columns = list(range(fixed_count))
+        for p, name in enumerate(CONDITION_NAMES):
             lo, hi = ranges[p]
             values = np.linspace(lo, hi, 9) if p == 0 else nine_values(lo, hi, centers[p], offsets[p])
             for i, value in enumerate(values):
-                c = np.array([anchor[0], anchor[1], anchor[2], 0.5, anchor[3]])
-                c[column] = float(value)
+                c = anchor.copy()
+                c[p] = float(value)
                 columns.append(len(profiles))
                 profiles.append(
                     dict(
-                        id=f"bank{bank}_{NAMES[p]}_{i}",
+                        id=f"bank{bank}_{name}_{i}",
                         condition=c.tolist(),
                         bank=bank,
                         parameter=p,

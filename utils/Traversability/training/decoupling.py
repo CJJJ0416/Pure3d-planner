@@ -1,4 +1,4 @@
-"""Four-parameter losses and scene-macro, two-bank evaluation."""
+"""Condition-response losses and scene-macro, two-bank evaluation."""
 
 from collections import defaultdict
 from pathlib import Path
@@ -7,15 +7,19 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 
+from utils.Traversability.conditions import CONDITION_NAMES
 from utils.Traversability.data.dataset import PointBlocks, to_device
 from utils.Traversability.training.condition_response import pair_deltas, response_totals
 from utils.Traversability.training.train import autocast, make_loader
 
-NAMES = ["clearance_min", "slope_max", "step_max", "stand_ratio"]
+NAMES = [*CONDITION_NAMES, "stand_ratio"]
 
 
 def decoupling_loss(prediction, target, facility, pairs, config):
     """计算点损失、空间损失与条件解耦损失。"""
+    names = config.get("condition_names", NAMES)
+    if len(pairs) != len(names) or len(config["parameter_weights"]) != len(names):
+        raise ValueError("Condition pairs and parameter_weights must match the model condition names")
     valid = torch.isfinite(target)
     values = torch.where(valid, target, 0.0)
     errors = F.smooth_l1_loss(prediction, values, beta=config["smooth_l1_beta"], reduction="none")
@@ -26,7 +30,7 @@ def decoupling_loss(prediction, target, facility, pairs, config):
         absolute = (errors * valid).sum() / valid.sum()
     terms = []
     parts = {"absolute": absolute}
-    for name, group in zip(NAMES, pairs):
+    for name, group in zip(names, pairs):
         predicted, truth, common = pair_deltas(prediction, target, group)
         error = F.smooth_l1_loss(predicted, truth, beta=config["smooth_l1_beta"], reduction="none")
         active = common & (truth.abs() > config["change_threshold"])
@@ -51,12 +55,12 @@ def mean(values):
     return float(np.mean(v)) if v else None
 
 
-def scene_result(record):
+def scene_result(record, names=NAMES):
     """把单场景累计量整理成指标字典。"""
     result = dict(
         cost_mae=record["absolute"] / record["count"], points=record["count"], parameter_response={}
     )
-    for name, r in zip(NAMES, record["response"]):
+    for name, r in zip(names, record["response"]):
         e, g, p, correct, n, se, sp, sn, dot, square = r
         result["parameter_response"][name] = dict(
             changed_delta_mae=float(e / n) if n else None,
@@ -75,7 +79,7 @@ def scene_result(record):
 def macro(records):
     """对多场景指标做宏平均。"""
     responses = {}
-    for name in NAMES:
+    for name in records[0]["parameter_response"] if records else ():
         keys = [
             "changed_delta_mae",
             "stable_delta_mae",

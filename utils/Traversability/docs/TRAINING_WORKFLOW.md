@@ -1,584 +1,25 @@
-# 从空 datasets 开始：冻结 Utonia Small 完整训练流程
+# 服务器训练三条件 Utonia Tiny
 
-更新日期：2026-11-13。以下主流程全部在服务器执行，使用 Bash，从已同步代码的 Pure3D_ws 根目录运行。
+从服务器的空 `datasets/` 开始生成数据，使用官方 Utonia Tiny 权重初始化编码器，随机初始化 Adapter、FiLM 和 CostHead，联合微调 50 轮。训练的首要目标是减少 Entry 在线推理每份快照的编码调用。
 
-起点是服务器 `datasets/` 为空。固定验证集、固定测试集和轮换训练集都在服务器生成。模型使用官方 Small 预训练权重，编码器始终冻结，Adapter、FiLM 和 CostHead 随机初始化后训练。
+| 项目 | 本次设置 |
+| --- | --- |
+| 编码窗口 | `[8, 8, 7] m`，每个有效窗口整窗编码一次 |
+| 监督和在线输出 | 中央 `[6, 6, 5] m`，向六个方向各留 `1 m` 上下文 |
+| 条件顺序 | `clearance_min`、`slope_max`、`step_max`，FiLM 输入三维 |
+| 条件范围 | `[0.20, 1.00] m`、`[0.18, 0.70] rad`、`[0.08, 0.55] m` |
+| 编码器 | `utonia_tiny`，486 通道，BF16 编码，参数全量参与优化 |
+| 几何输入 | 建筑 Mesh 按最大 3 cm 间距采样得到的 PCD，训练取 5 cm 体素代表点 |
+| 标签 | 原生 Tomogram 支撑点代价。仅中央查询点参与监督，Tomogram 查询只用于读取点云特征 |
+| 训练批次 | 单 GPU，每次前向一个窗口，累计两窗梯度再更新 |
 
-按顺序执行：**设置环境和实验配置 → 生成固定场景 Mesh/PCD → 生成固定监督 → 生成首批训练数据 → 缓存 Small 特征 → 首轮训练检查 → 恢复至目标轮数 → 测试与独立推理**。本指南中的命令供服务器执行，本次文档修改没有启动真实数据生成或训练。
+在线的「一次」指 Entry 提交给 worker 的一份非空快照。整栋建筑的离线评估按窗口逐个处理。
 
-## 1. 设置目录、解释器和运行名称
+## 1. 准备服务器环境
 
-代码、网络环境、几何环境和 Small 权重需要就绪。环境未安装时，先执行文末附录 A。权重尚未放到服务器时，执行附录 B。这里不需要任何历史数据目录或旧训练 checkpoint。
+在服务器的 Pure3D_ws 根目录执行。同步当前源码时要包含 Tiny 训练入口 `utils/Traversability/training/local_tiny.py`、滚动窗口实现 `utils/Traversability/data/rolling_window.py`、仓库内的 PointTransformerV3 和 VST 教师源码。Git 拉取后用 `git submodule update --init -- utils/PointTransformerV3` 获取仓库锁定的编码器版本。服务器自行生成数据。
 
-先在服务器进入真实工程目录，再执行下面的变量设置。解释器名称不同，只修改 `PTV3_PY` 和 `GEOMETRY_PY` 两行。
-
-```bash
-# 先 cd 到服务器上的 Pure3D_ws 根目录
-export WORKSPACE="$(pwd -P)"
-test -f "$WORKSPACE/Traversability/training/configs/full3d_small_frozen.json"
-
-export PTV3_PY="$(conda run -n pure3d-ptv3-server python -c 'import sys; print(sys.executable)')"
-export GEOMETRY_PY="$WORKSPACE/.venvs/trav-geometry/bin/python"
-export GENERATOR_PY="$PTV3_PY"
-
-export PYTHONPATH="$WORKSPACE:$WORKSPACE/third_party_lib/vst_global_planner/src${PYTHONPATH:+:$PYTHONPATH}"
-export TZ=Asia/Shanghai
-export CUDA_VISIBLE_DEVICES=0
-export HF_HUB_OFFLINE=1
-export MPLBACKEND=Agg
-export MPLCONFIGDIR="$WORKSPACE/datasets/cache/matplotlib"
-export CUPY_CACHE_DIR="$WORKSPACE/datasets/cache/cupy"
-export OMP_NUM_THREADS=4
-export OPENBLAS_NUM_THREADS=4
-
-export RUN_NAME="cost_full3d_small_frozen_e50_s2026111400_$(date +%Y%m%d-%H%M%S)_server01"
-export RUN_DIR="$WORKSPACE/runs/cost/$RUN_NAME"
-export RUN_CONFIG="$RUN_DIR/requested_config.json"
-export FIXED_ROOT="$WORKSPACE/datasets/cost_full3d_small_fixed_v1"
-
-mkdir -p "$WORKSPACE/datasets" "$MPLCONFIGDIR" "$CUPY_CACHE_DIR" "$RUN_DIR"
-test -x "$PTV3_PY"
-test -x "$GEOMETRY_PY"
-test -f "$WORKSPACE/weights/utonia_small.pth"
-set -euo pipefail
-```
-
-`PTV3_PY` 负责 Small 编码和训练，也用于 WFC 生成。`GEOMETRY_PY` 负责 Mesh 采样、CuPy 原生教师和绘图。通过 `CUDA_VISIBLE_DEVICES` 选择物理 GPU 后，配置中的设备仍写 `cuda:0`。当前入口使用单 GPU。
-
-新运行的名字统一为：
-
-```text
-cost_full3d_small_frozen_e<实际轮数>_s<全局seed>_<YYYYMMDD-HHMMSS>_<实验标签>
-```
-
-本例实际训练 50 轮，因此名字含 `e50`。时间使用上海时区，标签为 `server01`。配置、训练数据和运行产物对应：
-
-```text
-runs/cost/<RUN_NAME>/requested_config.json
-datasets/<RUN_NAME>/
-runs/cost/<RUN_NAME>/
-```
-
-恢复同一任务使用原名字和原目录。新的数据配方、模型、损失或预算使用新的名字。
-
-## 2. 创建本次配置与固定集生成计划
-
-固定集独立于轮换训练池，训练期间持续保留。下面设置两个固定场景和四栋一批的训练池，seed 互不重叠。
-
-| 用途 | seed | 保留方式 |
-|---|---|---|
-| 固定验证 | 2026111301 | 始终保留 |
-| 固定测试 | 2026111302 | 始终保留，训练结束后评分 |
-| 训练第 0 批 | 2026111400–2026111403 | 第 1–10 轮使用 |
-| 训练第 1 批 | 2026111404–2026111407 | 第 11–20 轮使用 |
-| 训练后续批次 | 继续递增 | 每 10 轮替换四栋 |
-
-```bash
-"$PTV3_PY" - <<'PY'
-import hashlib
-import json
-import math
-import os
-from pathlib import Path
-
-root = Path(os.environ['WORKSPACE']).resolve()
-name = os.environ['RUN_NAME']
-path = Path(os.environ['RUN_CONFIG'])
-fixed = Path(os.environ['FIXED_ROOT']).resolve()
-cfg = json.loads((root / 'utils/Traversability/training/configs/full3d_small_frozen.json').read_text())
-cfg.update(
-    data=f'datasets/{name}', output=f'runs/cost/{name}',
-    fixed_data=str(fixed / 'prepared'),
-    generator_python=os.environ['GENERATOR_PY'],
-    geometry_python=os.environ['GEOMETRY_PY'],
-    neural_python=os.environ['PTV3_PY'],
-    seed=2026111400, start_epoch=0, epochs=100, stop_epoch=50,
-    batch_size=2, num_workers=2, cpu_threads=4, device='cuda:0')
-cfg.pop('source_run', None)
-cfg['encoder'].update(
-    name='utonia_small', weights=str(root / 'weights/utonia_small.pth'),
-    sha256='3d7afb731771556ebdf20abd1b6a1f022d9b9f105db8446f5eff02037f7fceb9',
-    feature_channels=972, frozen=True)
-cfg['rotation'].update(scenes_per_generation=4, epochs_per_generation=10,
-                       seed_start=2026111400, surface_spacing_m=0.03)
-assert not path.exists(), 'Existing config. Resume using its session.env.'
-assert not (root / cfg['data']).exists(), 'Use a new run name for a new experiment.'
-assert hashlib.sha256(Path(cfg['encoder']['weights']).read_bytes()).hexdigest() == cfg['encoder']['sha256']
-for key in ['generator_python', 'geometry_python', 'neural_python']:
-    assert Path(cfg[key]).is_file(), cfg[key]
-path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + '\n')
-
-jobs = [dict(id='scene_2026111301', seed=2026111301, split='val', folder='scene_2026111301'),
-        dict(id='scene_2026111302', seed=2026111302, split='test', folder='scene_2026111302')]
-generation_count = math.ceil(cfg['stop_epoch'] / cfg['rotation']['epochs_per_generation'])
-training_scene_count = generation_count * cfg['rotation']['scenes_per_generation']
-train_seeds = set(range(cfg['rotation']['seed_start'],
-                       cfg['rotation']['seed_start'] + training_scene_count))
-assert not train_seeds.intersection(j['seed'] for j in jobs)
-recipe = dict(
-    scenes=jobs, generator_config=cfg['generator_config'],
-    generator_sha256=hashlib.sha256((root / cfg['generator_config']).read_bytes()).hexdigest(),
-    teacher_config=cfg['teacher_config'],
-    teacher_sha256=hashlib.sha256((root / cfg['teacher_config']).read_bytes()).hexdigest(),
-    surface_spacing_m=cfg['rotation']['surface_spacing_m'],
-    condition_names=cfg['condition_names'], condition_ranges=cfg['condition_ranges'],
-    window=cfg['window'])
-fixed.mkdir(parents=True, exist_ok=True)
-recipe_path = fixed / 'recipe.json'
-if recipe_path.exists():
-    assert json.loads(recipe_path.read_text()) == recipe, 'Changed fixed-set recipe. Use a new FIXED_ROOT version.'
-else:
-    recipe_path.write_text(json.dumps(recipe, ensure_ascii=False, indent=2) + '\n')
-print('Run config:', path)
-print('Fixed-set recipe:', recipe_path)
-PY
-
-for key in WORKSPACE PTV3_PY GEOMETRY_PY GENERATOR_PY PYTHONPATH TZ CUDA_VISIBLE_DEVICES HF_HUB_OFFLINE MPLBACKEND MPLCONFIGDIR CUPY_CACHE_DIR OMP_NUM_THREADS OPENBLAS_NUM_THREADS RUN_NAME RUN_CONFIG RUN_DIR FIXED_ROOT; do
-  printf 'export %s=%q\n' "$key" "${!key}"
-done > "$RUN_DIR/session.env"
-```
-
-`epochs=100` 是学习率调度预算，`stop_epoch=50` 是实际停止轮数。这里沿用既定预算。若计划完整训练 100 轮，在创建配置前将 `RUN_NAME` 中的 `e50` 改为 `e100`，并设置 `epochs=100, stop_epoch=100`。训练 seed 排重检查会自动扩展到 40 栋。
-
-本次生成的配置显式覆盖模板中的 `fixed_data`，指向服务器新建的 `FIXED_ROOT/prepared`。后续命令使用 `RUN_CONFIG`，无需旧固定集。
-
-## 3. 从零生成固定验证和测试场景
-
-### 3.1 生成 Mesh，再采样 terrain.pcd
-
-下面脚本先调用现有 WFC 入口生成两栋多层建筑，再用现有 `sample_surface` 按 3 cm 对全部三角面采样。原始 PCD 包含完整建筑几何，5 cm 真实代表点在 GPU 缓存阶段再选择。
-
-```bash
-"$GEOMETRY_PY" -u - <<'PY' 2>&1 | tee "$RUN_DIR/fixed_geometry.log"
-import hashlib
-import json
-import os
-from pathlib import Path
-import subprocess
-
-import trimesh
-from common.pointcloud_io import write_pcd
-from utils.mesh_sampling import sample_surface
-from utils.pointcloud import write_json
-
-root = Path(os.environ['WORKSPACE']).resolve()
-fixed = Path(os.environ['FIXED_ROOT']).resolve()
-cfg = json.loads(Path(os.environ['RUN_CONFIG']).read_text())
-recipe = json.loads((fixed / 'recipe.json').read_text())
-for key, hash_key in [('generator_config', 'generator_sha256'), ('teacher_config', 'teacher_sha256')]:
-    assert hashlib.sha256((root / recipe[key]).read_bytes()).hexdigest() == recipe[hash_key]
-source, logs = fixed / 'source', fixed / 'logs'
-source.mkdir(exist_ok=True)
-logs.mkdir(exist_ok=True)
-rows = []
-for job in recipe['scenes']:
-    folder = source / job['folder']
-    generated = folder / 'geometry_ready.json'
-    if not generated.exists():
-        command = [cfg['generator_python'], '-u',
-            str(root / 'Simulator/geneator/generate_wfc_multifloor.py'),
-            '--config', str(root / cfg['generator_config']), '--seed', str(job['seed']),
-            '--output', str(folder), '--cache-dir', str(fixed / 'wfc_cache')]
-        with (logs / (job['id'] + '_generation.log')).open('a') as stream:
-            subprocess.run(command, cwd=root, stdout=stream, stderr=subprocess.STDOUT, check=True)
-        assert (folder / 'terrain.obj').is_file() and (folder / 'scene.json').is_file()
-        write_json(generated, dict(seed=job['seed'], generator_sha256=recipe['generator_sha256']))
-    sampled = folder / 'sampling_ready.json'
-    if not sampled.exists():
-        mesh = trimesh.load_mesh(folder / 'terrain.obj', process=False)
-        points, sampling = sample_surface(mesh, recipe['surface_spacing_m'])
-        write_pcd(folder / 'terrain.pcd', points)
-        write_json(sampled, dict(points=len(points), spacing_m=recipe['surface_spacing_m'], **sampling))
-        del points, mesh
-    assert (folder / 'terrain.pcd').is_file()
-    rows.append(job)
-    write_json(source / 'manifest.json', dict(scenes=rows, complete=len(rows) == len(recipe['scenes'])))
-    print('FIXED GEOMETRY READY', job['split'], job['id'], flush=True)
-
-prepare = dict(cfg, source_data=str(source), data=str(fixed / 'prepared'), output=str(logs))
-write_json(fixed / 'prepare.json', prepare)
-print('Teacher preparation config:', fixed / 'prepare.json', flush=True)
-PY
-```
-
-生成物：
-
-```text
-datasets/cost_full3d_small_fixed_v1/
-├── recipe.json
-├── prepare.json
-├── source/manifest.json
-├── source/scene_2026111301/terrain.obj、terrain.pcd、scene.json、overview.png
-├── source/scene_2026111302/terrain.obj、terrain.pcd、scene.json、overview.png
-├── logs/scene_*_generation.log
-└── wfc_cache/
-```
-
-先检查两栋场景的 `overview.png` 和 `config.resolved.json`，确认楼层、楼梯及实际尺寸。WFC 阶段日志在 `FIXED_ROOT/logs/`。脚本完成标记支持失败后重跑同一步，使用同一 `RUN_CONFIG` 和 `FIXED_ROOT`。
-
-### 3.2 从 PCD 生成多条件原生教师标签
-
-```bash
-"$GEOMETRY_PY" -u -m utils.Traversability.data.sliced \
-  --config "$FIXED_ROOT/prepare.json" \
-  2>&1 | tee "$RUN_DIR/fixed_teacher.log"
-```
-
-这里调用 `data.sliced` 生成原生支撑查询、条件标签和核心索引。该步骤不运行编码器。后续 Small 的编码输入来自完整 `terrain.pcd`。
-
-固定验证和测试各生成两套 40 槽条件库，两套共享四个固定槽，因此 `cost.npy` 包含 76 组独立条件标签。每组标签与同一行 Tomogram XYZ 对齐。
-
-```text
-FIXED_ROOT/prepared/
-├── manifest.json
-└── scene_*/
-    ├── coord.npy             原生 Tomogram 支撑 XYZ
-    ├── cost.npy              [查询点数, 条件数]，归一化 cost
-    ├── conditions.npy        [条件数, 4]，学生条件
-    ├── facility.npy          设施区域掩码
-    ├── layer_cell.npy        原生层/栅格索引
-    ├── block_*.npz           核心与上下文索引
-    ├── ready.json            场景、条件库和配对
-    ├── ground_truth.pcd
-    └── vst_*.pickle          保留的原生教师快照
-```
-
-### 3.3 验证固定集可以被训练读取
-
-```bash
-"$GEOMETRY_PY" - <<'PY'
-import json
-import os
-from pathlib import Path
-import numpy as np
-
-fixed = Path(os.environ['FIXED_ROOT'])
-root = fixed / 'prepared'
-meta = json.loads((root / 'manifest.json').read_text())
-assert meta['complete']
-assert sorted(s['split'] for s in meta['scenes']) == ['test', 'val']
-for scene in meta['scenes']:
-    folder = root / scene['id']
-    xyz = np.load(folder / 'coord.npy', mmap_mode='r')
-    cost = np.load(folder / 'cost.npy', mmap_mode='r')
-    cond = np.load(folder / 'conditions.npy', mmap_mode='r')
-    assert xyz.shape[1] == 3 and len(xyz) > 0
-    assert cond.shape == (len(scene['profiles']), 4)
-    assert cost.shape == (len(xyz), len(cond))
-    assert scene['shared_xyz_verified']
-    assert Path(scene['source_pcd']).is_file()
-    assert Path(scene['source_pcd']).with_name('scene.json').is_file()
-    assert len(scene['banks']) == 2 and all(len(b) == 40 for b in scene['banks'])
-    assert np.isfinite(xyz).all() and np.isfinite(cond).all()
-    for start in range(0, len(cost), 65536):
-        values = cost[start:start + 65536]
-        assert np.isfinite(values).all() and values.min() >= 0 and values.max() <= 1
-    counts = np.zeros(len(xyz), dtype=np.int32)
-    for block in [b for b in meta['blocks'] if b['scene'] == scene['id']]:
-        with np.load(folder / (block['id'] + '.npz')) as data:
-            indices = data['point_index']
-        assert len(indices) == block['points']
-        np.add.at(counts, indices, 1)
-    assert np.all(counts == 1), 'Each support query must belong to one core.'
-    print('FIXED VERIFIED', scene['split'], scene['id'], xyz.shape, cost.shape)
-PY
-```
-
-固定源 PCD、`scene.json`、监督和条件从此保持不变。新版本教师、数据配方或几何划分使用新的 `FIXED_ROOT`，避免同一固定集名称代表不同数据。重新生成的固定集结果单独记录，不直接替代历史实验的固定集成绩。
-
-## 4. 生成第 0 批训练数据
-
-固定集准备完成后，生成四栋训练建筑及其多条件标签：
-
-```bash
-"$GEOMETRY_PY" -u -m utils.Traversability.data.full3d \
-  --config "$RUN_CONFIG" --generation 0 \
-  2>&1 | tee "$RUN_DIR/prepare_00.log"
-```
-
-执行顺序为 `WFC Mesh → 3 cm terrain.pcd → 原生 VST 几何和条件标签 → 设施掩码与核心块索引`。训练场景使用 seed 2026111400–2026111403。固定验证测试被引用到本次训练数据目录。
-
-```text
-datasets/<RUN_NAME>/
-├── manifest.json
-├── generation.json           index=0，prepared=true，encoded=false
-├── fixed/scene_2026111301/    固定标签引用，本次特征稍后单独生成
-├── fixed/scene_2026111302/
-├── active/source/            当前四栋 Mesh、terrain.pcd 和场景配置
-├── active/prepared/          当前四栋条件监督与核心索引
-└── scene_*/                  指向 active 或 fixed 的链接
-```
-
-此时尚未训练网络，也尚未缓存 Small 特征。检查 `RUN_DIR/scene_archive/scene_*/overview.png`、`config.resolved.json`、`conditions.json` 和 `data_summary.json`。
-
-只生成当前批次。训练在第 11、21、31、41 轮按需生成后续批次，并删除旧 active 大文件。默认 50 轮共使用五批 20 栋训练建筑，磁盘持续保留当前四栋训练建筑和两栋固定建筑。
-
-## 5. 构建 GPU 对应与冻结 Small 特征缓存
-
-```bash
-"$PTV3_PY" -u - <<'PY' 2>&1 | tee "$RUN_DIR/cache_00.log"
-import json
-import os
-from pathlib import Path
-import torch
-from utils.Traversability.training.full3d_cache import cache_features
-
-cfg = json.loads(Path(os.environ['RUN_CONFIG']).read_text())
-assert torch.cuda.is_available()
-assert torch.cuda.is_bf16_supported()
-torch.set_num_threads(cfg['cpu_threads'])
-cache_features(cfg)
-PY
-```
-
-该步骤处理首批四栋训练建筑和两栋固定建筑。Small 权重 SHA256 先被校验。编码器保持 eval 与冻结，每个新上下文编码一次。
-
-完整 PCD 在 CUDA 上按 5 cm 体素选真实代表点，GPU 体素哈希将 Tomogram 查询对应到这些点。编码的核心为 4×4×3 m，外扩 1 m 上下文。上下文参与编码，核心查询参与损失。缓存只保存核心查询引用的 972 维 FP16 特征及对应索引。
-
-`full3d_cache.py` 提供函数而没有独立 `--config` CLI，因此这里调用 `cache_features(cfg)`。手动缓存后 `generation.json` 的 `encoded` 仍可能为 false。训练会扫描并确认已有完成标记，然后更新批次状态，已完成的上下文不重新编码。
-
-检查所有场景的特征宽度、匹配距离和显存峰值：
-
-```bash
-"$PTV3_PY" - <<'PY'
-import json
-import os
-from pathlib import Path
-
-cfg = json.loads(Path(os.environ['RUN_CONFIG']).read_text())
-root = Path(os.environ['WORKSPACE']) / cfg['data']
-meta = json.loads((root / 'manifest.json').read_text())
-for scene in meta['scenes']:
-    folder = root / scene['id']
-    report = json.loads((folder / 'full3d_encoding.json').read_text())
-    assert report['full_geometry_input'] and not report['cpu_kdtree_used']
-    assert report['supervised_queries'] == scene['points']
-    for block in [b for b in meta['blocks'] if b['scene'] == scene['id']]:
-        ready = json.loads((folder / 'features' / block['id'] / 'ready.json').read_text())
-        assert ready['feature_channels'] == 972
-        assert ready['full3d_input'] and not ready['query_points_inserted_into_encoder']
-    print(scene['split'], scene['id'], 'queries=', report['supervised_queries'],
-          'max_match_m=', report['matching']['maximum_m'],
-          'peak_cuda_GiB=', report['peak_cuda_gib'])
-assert json.loads((root / 'encoding.json').read_text())['frozen_weights_and_buffers_equal']
-PY
-```
-
-如果 OOM 出现在几何对应或 Small 编码阶段，仅减少任务头 batch 不会降低该阶段峰值。先查看最大上下文点数、GPU 空闲显存和报告，再决定新的空间窗口或输入几何配置。修改窗口、体素或权重时使用新的数据目录并重新生成缓存。
-
-## 6. 首轮训练与真实恢复检查
-
-先完成一个真实 epoch，再恢复到完整目标。首轮遍历当前四栋建筑的全部核心块。
-
-```bash
-"$PTV3_PY" -u -m utils.Traversability.training.full3d \
-  --config "$RUN_CONFIG" --stop-after-epoch 1 \
-  2>&1 | tee "$RUN_DIR/train_probe.log"
-```
-
-检查首个真实更新和轮末 checkpoint：
-
-```bash
-"$PTV3_PY" - <<'PY'
-import json
-import os
-from pathlib import Path
-import torch
-
-run = Path(os.environ['RUN_DIR'])
-first = json.loads((run / 'first_update.json').read_text())
-assert first['true_batch'] == 2
-assert first['encoder_name'] == 'utonia_small'
-assert not first['encoder_in_optimizer']
-assert all(value > 0 for value in first['gradients'].values())
-assert all(value > 0 for value in first['max_parameter_change'].values())
-state = torch.load(run / 'last.pt', map_location='cpu', weights_only=False)
-assert state['epoch'] == 1 and state['source_epoch'] == 0
-assert state['config']['encoder']['frozen']
-assert state['model']['adapter.0.weight'].shape == (256, 972)
-print('FIRST EPOCH VERIFIED', 'epoch=', state['epoch'], 'step=', state['step'])
-PY
-```
-
-这里验证 Adapter、条件头和代价头有梯度和参数变化，Small 不在优化器中。首轮成功后继续正式训练：
-
-```bash
-"$PTV3_PY" -u -m utils.Traversability.training.full3d \
-  --config "$RUN_CONFIG" --resume 2>&1 | tee "$RUN_DIR/train_resume.log"
-```
-
-`--resume` 从本次第 1 轮的 `last.pt` 恢复至第 50 轮，按配置轮换训练场景，并生成固定测试指标。独立 PCD 推理和报告分别执行第 9 节命令。可以在 tmux 中执行以上命令，进入新会话后先加载第 8 节的 `session.env`。
-
-## 7. 训练设置、选优与自动产物
-
-| 设置 | 当前值 |
-|---|---|
-| 模型 | 官方 `utonia_small`，972 维特征，冻结与 eval |
-| 任务头 | Adapter 972→256，四参数 FiLM，CostHead，sigmoid 输出 |
-| Small 预处理 | `scale=0.5`、`grid_size=0.01`，约 2 cm 物理网格 |
-| 输入几何代表点 | 5 cm 世界系体素内原始编号最小的真实点 |
-| 监督 | 原生 Tomogram 全部有效支撑查询，cost/50 |
-| 学生条件 | `[clearance_min, slope_max, step_max, stand_ratio]` |
-| 教师固定值 | `interval_free=0.5 m`，距离曲线 `p=2`，障碍代价 50 |
-| 标签条件范围 | 净空 0.2–1.0 m，坡度 0.18–0.70 rad，踏步 0.08–0.55 m，支撑比例 0.02–0.50 |
-| 精度 | Small BF16，缓存 FP16，任务头及损失 FP32 |
-| 真实 batch | 2 个核心块，末批不足时重复前面的块补齐 |
-| 优化器 | 任务头 AdamW，weight decay=0.05 |
-| 学习率 | 1e-6 预热至 1e-4，100 轮预算前 5% 预热，再余弦下降 |
-| 训练轮数 | 实际 50 轮，在 100 轮调度预算中停止 |
-| 损失 | SmoothL1 beta=0.1，绝对代价 + 2 倍条件差值损失 |
-| 平衡 | 设施/背景等权，变化/稳定等权，四参数等权 |
-| 教师变化阈值 | 归一化差值 0.02 |
-
-训练逐轮交替使用两套条件库。同一几何共享坐标、对应和冻结特征。输入编码不插入教师查询点，对应阶段不建立全楼 CPU KD-tree。
-
-每轮在固定验证集上计算：
-
-```text
-score = normalized cost MAE + mean four-parameter response error
-```
-
-验证分数最低者更新 `best.pt`。随机任务头的初始化也参与选优，因此最佳轮次可以为 0。训练结束加载最佳权重进行测试，测试集不参与选优。
-
-```text
-runs/cost/<RUN_NAME>/
-├── session.env、requested_config.json
-├── config.json、protocol.json、execution.json、progress.json
-├── best.pt、last.pt
-├── history.json、selection.json、summary.json
-├── first_update.json、resume_verification.json、training_verification.json
-├── scene_archive/             每栋场景实际配置、条件、概览和摘要
-├── generations/、rotations/   轮换及删除旧 active 的记录
-├── predictions/              固定测试，relaxed 条件的单组预测
-├── validation_predictions/
-├── independent_prediction/   固定测试原始 PCD 的独立推理
-├── storage_verification.json、independent_inference_verification.json
-└── REPORT.md、plots/
-```
-
-`cost_mae_raw = normalized MAE × 50`。`summary.json` 的验证与测试指标覆盖两套条件槽，单组导出预测对应 `[0.5,0.6,0.4,0.05]` 的 `relaxed` 条件。独立推理输出的 XYZ 是原生几何支撑点集，保持地图坐标系和米单位，并非输入 PCD 的全部原始点。
-
-## 8. 监控、中断和恢复
-
-新终端先加载原任务的环境文件。将路径改为实际运行目录：
-
-```bash
-RUN_SESSION=/absolute/path/to/your_run/session.env
-source "$RUN_SESSION"
-cd "$WORKSPACE"
-set -euo pipefail
-
-cat "$RUN_DIR/progress.json"
-pgrep -af "utils.Traversability.training.full3d"
-tail -n 60 "$RUN_DIR/train_resume.log"
-nvidia-smi
-du -sh "$FIXED_ROOT" "$WORKSPACE/datasets/$RUN_NAME" "$RUN_DIR"
-```
-
-加载 `session.env` 后，不再运行第 1 节生成新名字的命令。训练日志为 `train_resume.log`。场景生成细节在 `generation_*.log` 和 `scene_archive/scene_*/generation.log`。
-
-完整三维训练在 epoch 结束时保存 `last.pt`。中断后从最近完整轮末恢复，未保存的轮内更新会重做。Ctrl+C 不保证额外写入轮中 checkpoint。
-
-恢复前核对训练进程 PID，确认旧进程退出，然后执行：
-
-```bash
-"$PTV3_PY" -u -m utils.Traversability.training.full3d \
-  --config "$RUN_CONFIG" --resume 2>&1 | tee -a "$RUN_DIR/train_resume.log"
-```
-
-该命令恢复正式训练。等价的训练入口为：
-
-```bash
-"$PTV3_PY" -u -m utils.Traversability.training.full3d \
-  --config "$RUN_CONFIG" --resume 2>&1 | tee -a "$RUN_DIR/train_resume.log"
-```
-
-`--resume` 是布尔开关，固定读取 `config.output/last.pt`。模型、优化器、随机状态、累计步数、调度阶段和数据批次继续使用原任务状态。恢复时保持原条件、损失、窗口、seed 和调度预算。
-
-## 9. 检查最终结果并推理新 PCD
-
-```bash
-"$PTV3_PY" - <<'PY'
-import json
-import os
-from pathlib import Path
-
-run = Path(os.environ['RUN_DIR'])
-summary = json.loads((run / 'summary.json').read_text())
-check = json.loads((run / 'training_verification.json').read_text())
-assert summary['completed_epochs'] == 50
-assert check['expected_epochs_complete']
-assert check['encoder_weights_and_buffers_equal_source']
-assert check['best_encoder_equal_source']
-print('Completed:', summary['completed_epochs'], 'selected:', summary['selected_epoch'])
-for key in ['best_validation', 'test']:
-    row = summary[key]
-    print(key, 'raw MAE=', row['cost_mae_raw'], 'response error=', row['mean_response_error'])
-comparisons = json.loads((run / 'independent_inference_verification.json').read_text())
-assert all(row['xyz_equal'] and row['maximum_prediction_difference'] < 1e-5 for row in comparisons)
-print('Frozen encoder and independent inference verified')
-PY
-```
-
-若实际目标改为 100，以上轮数检查相应改为 100。查看 `REPORT.md`、`plots/training_curves.png`、`plots/*_GT_before_after_error.png`。固定验证和固定测试是合成建筑结果，真实建筑的泛化需要另行准备真实 PCD 和同点集规则参考。
-
-在另一个输入 PCD 上独立预测。先将本次运行的设备和几何参数写入预测配置，避免复制其他机器的解释器路径：
-
-```bash
-export INPUT_PCD=/absolute/path/to/new_building.pcd
-"$PTV3_PY" - <<'PY'
-import json
-import os
-from pathlib import Path
-
-run = Path(os.environ['RUN_DIR'])
-cfg = json.loads(Path(os.environ['RUN_CONFIG']).read_text())
-prediction = {key: cfg[key] for key in
-              ['device', 'cpu_threads', 'geometry_voxel_size_m', 'window']}
-prediction.update(checkpoint=str(run / 'best.pt'),
-                  condition=[0.5, 0.6, 0.4, 0.05],
-                  geometry_python=os.environ['GEOMETRY_PY'])
-(run / 'prediction_parameters.json').write_text(json.dumps(prediction, indent=2) + '\n')
-PY
-"$PTV3_PY" -u -m utils.Traversability.inference.full3d \
-  --config "$RUN_DIR/prediction_parameters.json" \
-  --pcd "$INPUT_PCD" --output "$RUN_DIR/new_building"
-```
-
-输出 `prediction.pcd`、`prediction.npy`、`prediction.json`、实际生效参数 `prediction_config.json` 与 `geometry/`。推理需要几何环境生成支撑查询，不读取教师 cost、不生成多条件监督。输入坐标和尺度应与训练约定一致。
-
-仅重画本次报告：
-
-```bash
-"$GEOMETRY_PY" -m utils.Traversability.visualization.full3d_frozen_report --run "$RUN_DIR"
-```
-
-## 附录 A. 服务器环境查询与安装
-
-### A.1 查询现有环境
-
-```bash
-uname -a
-cat /etc/os-release
-lscpu
-free -h
-df -h . /tmp
-nvidia-smi
-nvidia-smi --query-gpu=index,name,driver_version,memory.total,memory.free --format=csv
-conda env list
-python3 --version
-command -v gcc
-command -v g++
-if command -v nvcc >/dev/null 2>&1; then
-  nvcc --version
-fi
-```
-
-`nvidia-smi` 的 CUDA 数字表示驱动支持能力，PyTorch 构建版本用 `torch.version.cuda` 查询。实际可用性以 PyTorch 和 CuPy 内核运行为准。
-
-### A.2 安装两套环境
-
-下面命令从工程根目录执行。PyTorch CUDA 12.8 构建沿用本机参考，先核对服务器驱动。当前 vendored PTv3 要求 `torch>=2.10`。
+先用 `nvidia-smi` 检查驱动和空闲显存，用 `df -h . /tmp` 检查磁盘。已有环境通过下面的预检即可复用。新建环境时可用这组 CUDA 12.8 PyTorch 和 CUDA 12.x CuPy 参考配置。
 
 ```bash
 export WORKSPACE="$(pwd -P)"
@@ -592,53 +33,120 @@ conda run -n pure3d-ptv3-server python -m pip install \
 conda run -n pure3d-ptv3-server python -m pip install -e ./utils/PointTransformerV3
 
 python3 -m venv "$WORKSPACE/.venvs/trav-geometry"
-"$WORKSPACE/.venvs/trav-geometry/bin/python" -m pip install --upgrade pip
 "$WORKSPACE/.venvs/trav-geometry/bin/python" -m pip install \
   'numpy==1.26.4' scipy trimesh manifold3d matplotlib pillow pyyaml \
   'opencv-python-headless==4.11.0.86' 'cupy-cuda12x==13.6.0'
 ```
 
-网络环境同时承担 WFC 上游导入链，所以显式安装 Open3D、rtree、alive-progress 和 perlin-numpy。生成可 headless 运行。不要用 `requirements-wfc.txt` 中固定的 CPU torch 覆盖训练环境。当前 PTv3 使用 PyTorch 与 Triton，主线不额外安装 spconv、torch_scatter 或外部 flash-attn。
-
-### A.3 验证设备和依赖
-
-先执行主流程第 1 节的解释器与公共变量设置，再运行：
+每个新终端可重新加载以下环境，或在创建运行后直接加载对应的 `session.env`。服务器 GPU 编号按实际分配修改。
 
 ```bash
+set -euo pipefail
+export WORKSPACE="$(pwd -P)"
+export PTV3_PY="$(conda run -n pure3d-ptv3-server python -c 'import sys; print(sys.executable)')"
+export GEOMETRY_PY="$WORKSPACE/.venvs/trav-geometry/bin/python"
+export PYTHONPATH="$WORKSPACE:$WORKSPACE/third_party_lib/vst_global_planner/src${PYTHONPATH:+:$PYTHONPATH}"
+export CUDA_VISIBLE_DEVICES=0 TZ=Asia/Shanghai MPLBACKEND=Agg
+export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4
+export MPLCONFIGDIR="$WORKSPACE/datasets/cache/matplotlib"
+export CUPY_CACHE_DIR="$WORKSPACE/datasets/cache/cupy"
+export HF_HOME="${HF_HOME:-$HOME/.cache/huggingface}"
+mkdir -p "$MPLCONFIGDIR" "$CUPY_CACHE_DIR"
+
+test -x "$PTV3_PY"
+test -x "$GEOMETRY_PY"
 "$PTV3_PY" - <<'PY'
-import sys
 import torch
-import triton
-import point_transformer_v3
-print('python:', sys.executable, 'torch:', torch.__version__, 'CUDA:', torch.version.cuda)
-print('triton:', triton.__version__)
+import point_transformer_v3 as ptv3
 assert torch.cuda.is_available() and torch.cuda.is_bf16_supported()
-assert torch.ones(1024, device='cuda').sum().item() == 1024
-print('GPU:', torch.cuda.get_device_name(0))
+assert torch.ones(32, device='cuda', dtype=torch.bfloat16).sum().item() == 32
+print(torch.__version__, torch.version.cuda, torch.cuda.get_device_name(0))
 PY
-
-"$GENERATOR_PY" Simulator/geneator/generate_wfc_multifloor.py --help
-
+"$PTV3_PY" Simulator/geneator/generate_wfc_multifloor.py --help
 "$GEOMETRY_PY" - <<'PY'
 import cupy as cp
-import numpy, scipy, trimesh, cv2, matplotlib
+import trimesh
 from vst_global_planner.conditioned_teacher import ConditionedTeacher
-cp.show_config()
-a = cp.arange(16, dtype=cp.float32)
 kernel = cp.ElementwiseKernel('float32 x', 'float32 y', 'y = x + 1', 'trav_env_probe')
-assert float(kernel(a).sum()) == 136
-print('CuPy kernel OK')
+assert float(kernel(cp.arange(16, dtype=cp.float32)).sum()) == 136
+print('CuPy / NVRTC OK')
 PY
-
 "$PTV3_PY" -m pip check
 "$GEOMETRY_PY" -m pip check
 ```
 
-`--help` 检查 WFC 导入，不生成数据。CuPy 小内核检查设备访问、NVRTC 与 CUDA 库。安装步骤需在实际服务器通过这些检查后再生成数据。
+PyTorch 环境运行 WFC 和训练，几何环境运行 Mesh 采样及 CuPy 教师。通过 `CUDA_VISIBLE_DEVICES` 选择服务器上的物理 GPU，训练配置通过 `cuda:0` 访问该卡。GPU 探针验证基础环境，第一轮的大窗口反传验证实际显存和梯度。
 
-任务开始后留档环境：
+## 2. 下载 Tiny 并生成服务器配置
+
+`local_tiny init` 从 `HF_HOME` 下的 Hugging Face blob 路径读取预训练权重。离线服务器可提前把 Tiny 权重复制到下面的 blob 路径。联网服务器可直接运行同一段代码下载并检查 SHA256。
 
 ```bash
+"$PTV3_PY" - <<'PY'
+import hashlib
+import os
+from pathlib import Path
+import shutil
+import urllib.request
+
+from utils.Traversability.training.local_tiny import TINY_SHA256
+
+blob = Path(os.environ['HF_HOME']) / 'hub/models--Pointcept--Utonia/blobs' / TINY_SHA256
+revision = '9457f025e36c7001ee962a542f0d27a5b600e1e7'
+url = f'https://huggingface.co/Pointcept/Utonia/resolve/{revision}/utonia_tiny.pth'
+
+def verified(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest() == TINY_SHA256
+
+if not blob.is_file():
+    blob.parent.mkdir(parents=True, exist_ok=True)
+    partial = blob.with_suffix('.partial')
+    with urllib.request.urlopen(url, timeout=60) as response, partial.open('wb') as stream:
+        shutil.copyfileobj(response, stream)
+    assert verified(partial), f'Incorrect Tiny SHA256: {partial}'
+    partial.replace(blob)
+assert verified(blob), f'Incorrect Tiny SHA256: {blob}'
+print(blob, TINY_SHA256)
+PY
+export HF_HUB_OFFLINE=1
+
+export RUN_NAME="cost_tiny_rolling_3cond_e50_$(date +%Y%m%d-%H%M%S)_server"
+export RUN_DIR="$WORKSPACE/runs/cost/$RUN_NAME"
+export RUN_CONFIG="$RUN_DIR/requested_config.json"
+export DATA_ROOT="$WORKSPACE/datasets/$RUN_NAME"
+export DATA_ARCHIVE="$WORKSPACE/datasets/cost/$RUN_NAME"
+export WEIGHT_DIR="$WORKSPACE/weights/cost/$RUN_NAME"
+mkdir -p "$RUN_DIR"
+test ! -e "$RUN_CONFIG"
+"$PTV3_PY" -m utils.Traversability.training.local_tiny init --config "$RUN_CONFIG"
+"$PTV3_PY" - <<'PY'
+import json
+import os
+from pathlib import Path
+
+path = Path(os.environ['RUN_CONFIG'])
+config = json.loads(path.read_text())
+config.update(
+    generator_python=os.environ['PTV3_PY'],
+    neural_python=os.environ['PTV3_PY'],
+    geometry_python=os.environ['GEOMETRY_PY'],
+)
+assert config['architecture'] == 'full3d_tiny_rolling_3cond_v1'
+assert config['window'] == {'mode': 'rolling_window', 'core_size_m': [6, 6, 5], 'context_m': 1}
+assert config['condition_names'] == ['clearance_min', 'slope_max', 'step_max']
+assert config['encoder']['name'] == 'utonia_tiny' and not config['encoder']['frozen']
+assert (config['epochs'], config['stop_epoch']) == (100, 50)
+assert all(Path(config[key]).is_file() for key in ('generator_config', 'teacher_config'))
+temporary = path.with_suffix('.json.tmp')
+temporary.write_text(json.dumps(config, ensure_ascii=False, indent=2) + '\n')
+temporary.replace(path)
+PY
+for key in WORKSPACE PTV3_PY GEOMETRY_PY PYTHONPATH CUDA_VISIBLE_DEVICES TZ MPLBACKEND \
+           OMP_NUM_THREADS OPENBLAS_NUM_THREADS MPLCONFIGDIR CUPY_CACHE_DIR HF_HOME \
+           HF_HUB_OFFLINE RUN_NAME RUN_DIR RUN_CONFIG DATA_ROOT DATA_ARCHIVE WEIGHT_DIR; do
+  printf 'export %s=%q\n' "$key" "${!key}"
+done > "$RUN_DIR/session.env"
 nvidia-smi > "$RUN_DIR/environment_gpu.txt"
 "$PTV3_PY" -m pip freeze > "$RUN_DIR/environment_neural.txt"
 "$GEOMETRY_PY" -m pip freeze > "$RUN_DIR/environment_geometry.txt"
@@ -648,61 +156,126 @@ if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
 fi
 ```
 
-## 附录 B. Small 预训练权重
+## 3. 从空目录生成数据并完成训练
 
-源码同步不包含被忽略的 `weights/`。将本机 `weights/utonia_small.pth` 单独传到服务器同位置，或在服务器联网下载：
+建议在服务器持久终端里运行。固定验证场景使用 seed `2026120101`，固定测试场景使用 `2026120102`。训练使用 seed `2026120110` 至 `2026120129`，每 10 轮轮换四栋，共五批。每栋生成 58 组条件标签。教师关闭站立检查，三维 FiLM 中已经删除 `stand_ratio`。训练窗口允许重叠，验证或测试中每个查询点只归属一个窗口。
+
+### 3.1 生成固定集
 
 ```bash
-python3 - <<'PY'
-import hashlib
-from pathlib import Path
-import urllib.request
-
-path = Path('weights/utonia_small.pth')
-expected = '3d7afb731771556ebdf20abd1b6a1f022d9b9f105db8446f5eff02037f7fceb9'
-path.parent.mkdir(exist_ok=True)
-if not path.exists():
-    url = 'https://huggingface.co/Pointcept/Utonia/resolve/9457f025e36c7001ee962a542f0d27a5b600e1e7/utonia_small.pth'
-    temporary = path.with_suffix('.pth.partial')
-    with urllib.request.urlopen(url, timeout=60) as response, temporary.open('wb') as stream:
-        while True:
-            block = response.read(1024 * 1024)
-            if not block:
-                break
-            stream.write(block)
-    assert hashlib.sha256(temporary.read_bytes()).hexdigest() == expected
-    temporary.replace(path)
-assert hashlib.sha256(path.read_bytes()).hexdigest() == expected
-print(path, path.stat().st_size, expected)
-PY
+set -euo pipefail
+"$GEOMETRY_PY" -u -m utils.Traversability.training.local_tiny prepare --config "$RUN_CONFIG" \
+  2>&1 | tee -a "$RUN_DIR/fixed_data.log"
+test -s "$DATA_ROOT/fixed_source/prepared/manifest.json"
 ```
 
-官方 Small 权重大小为 149082467 字节，输出 972 维特征。训练不加载旧任务 checkpoint。权重加载、缓存与恢复阶段分别检查 SHA256、冻结状态和张量一致性。
+该入口自动生成建筑 Mesh、采样 `terrain.pcd`、计算教师标签并划分滚动窗口。训练入口随后建立 5 cm 代表点与 Tomogram 查询的对应关系。训练场景和对应关系在各轮换批次开始时自动生成。磁盘缓存保存几何、标签和索引，编码特征在每次前向实时计算。
 
-## 附录 C. 迁移已生成的数据或中断任务
+### 3.2 跑完第一轮并检查训练状态
 
-在服务器从空目录开始时，主流程已在服务器本地生成全部数据，不需要路径替换。
+```bash
+"$PTV3_PY" -u -m utils.Traversability.training.full3d_finetune \
+  --config "$RUN_CONFIG" --stop-after-epoch 1 2>&1 | tee -a "$RUN_DIR/train.log"
+test -s "$WEIGHT_DIR/last.pt"
+"$PTV3_PY" -m json.tool "$RUN_DIR/first_update.json"
+```
 
-将本任务迁移到另一台服务器时，复制 `FIXED_ROOT`、`datasets/<RUN_NAME>/`、`RUN_DIR` 和 Small 权重。使用 `rsync -aL` 解引用数据链接，避免复制后仍指向旧机器。随后在目标副本修正：
+第一轮开始前先跑初始化验证，然后生成第 0 批训练场景。第一个训练样本取该批次中点数最多的窗口。`first_update.json` 记录各模块梯度、最大参数变化、最大窗口点数和 CUDA 峰值显存。日志出现 `CONTROLLED CHECKPOINT STOP 1` 且 `last.pt` 非空，表示已到可恢复的轮末。
 
-1. `RUN_CONFIG`、数据 manifest 和各级 JSON 中的绝对工程根及 `source_pcd`。
-2. 配置中的三套解释器路径和 `encoder.weights`。
-3. 本次 `best.pt`、`last.pt` 的 `config` 元数据，使推理能调用目标几何环境。保留模型、优化器、`initial_model` 和随机状态张量。
-4. `session.env` 中的目录与解释器，之后从该文件恢复环境。
+### 3.3 从第 2 轮跑到第 50 轮
 
-固定源 PCD、标签、条件与核心划分保持。路径元数据变更后的 checkpoint 记录新的 SHA256。恢复既需要 `last.pt`，也需要运行 JSON、固定数据和对应当前训练池。迁移后先核对文件、坐标和冻结权重，再使用原运行名恢复。
+```bash
+# 新终端先 source 本次运行的 session.env，再 cd 到 "$WORKSPACE"。
+set -euo pipefail
+test -s "$WEIGHT_DIR/last.pt"
+"$PTV3_PY" -u -m utils.Traversability.training.full3d_finetune \
+  --config "$RUN_CONFIG" --resume 2>&1 | tee -a "$RUN_DIR/train.log"
+```
 
-## 附录 D. 常见问题
+恢复读取 `last.pt` 的模型、优化器和随机状态，从下一轮继续。编码器峰值学习率 `1e-5`，任务头 `1e-4`，使用 100 轮的 warmup + cosine 调度，实际在第 50 轮结束。每轮以固定验证集的综合分选取 `best.pt`。训练结束后分别用 `best.pt` 和初始 Tiny 加随机任务头评估固定测试集。
 
-| 现象 | 检查与处理 |
-|---|---|
-| 找不到旧数据目录 | 从第 2 节创建本次配置，确认 `fixed_data` 为 `FIXED_ROOT/prepared` |
-| `fixed_data/manifest.json` 不存在 | 先完成第 3 节的固定场景和监督生成，再运行 `data.full3d` |
-| 固定集缺少 `terrain.pcd` | 检查 Mesh 采样是否完成，监督 manifest 引用的源 PCD 要持续保留 |
-| WFC 缺依赖 | 按附录 A 补齐网络环境导入链，重新执行 `--help` |
-| CuPy 能导入但教师失败 | 先运行 CuPy 小内核，检查 CUDA 系列、NVRTC 和驱动 |
-| 匹配点不在 1 m 上下文内 | 检查 PCD/标签的坐标、尺度与来源，查看对应距离，再建立新版本窗口配置 |
-| 缓存仍显示旧特征宽度 | Small 必须为 972 维，使用新的数据目录重新编码 |
-| `progress.status=running` 但无进程 | 进度可能是异常退出前状态，对照 PID 和阶段日志 |
-| 首轮没有生成 `summary.json` | `--stop-after-epoch 1` 是受控轮末退出，完整训练完成后才写最终摘要 |
-| 没有真实建筑数据 | 完成生成集训练与测试，真实建筑 holdout 作为独立后续评价 |
+| 文件 | 查看内容 |
+| --- | --- |
+| `$RUN_DIR/progress.json` | 当前场景、GPU 对应构建或训练轮次、最近验证分数 |
+| `$RUN_DIR/generation_00.log` 至 `generation_04.log` | 各批次的训练数据生成和映射 |
+| `$RUN_DIR/history.json` | 每轮训练损失、耗时、显存和验证指标 |
+| `$RUN_DIR/resume_verification.json` | 恢复轮次、优化器步数、已学习编码器和随机状态 |
+| `$RUN_DIR/summary.json` | 最佳轮次、测试结果、初始模型测试结果 |
+| `$RUN_DIR/training_verification.json` | 轮次和步数是否完整、编码器权重是否更新 |
+| `$DATA_ARCHIVE/scene_archive/` | 已生成场景的归档及重建轮换池所需文件 |
+| `$WEIGHT_DIR/{best,last}.pt` | 实际 checkpoint，运行目录下的同名文件是链接 |
+
+`progress.json` 可能保留退出前的 `running` 状态，结合服务器任务状态和日志判断。如果进程在首轮写出完整 `last.pt` 前退出，先查 `train.log` 和对应批次日志，解决错误后重新执行 3.2。固定集和已经完成的数据生成阶段可复用。继续已保存的运行需要保留同一服务器上的 `$DATA_ROOT`、`$DATA_ARCHIVE`、`$RUN_DIR`、`$WEIGHT_DIR` 和官方预训练权重。
+
+## 4. 验收服务器权重
+
+以下检查以未参与选优的固定测试建筑为准。严格重载检查在 CPU 完成，测试指标来自训练结束时的 GPU 评估。
+
+```bash
+set -euo pipefail
+"$PTV3_PY" - <<'PY' | tee "$RUN_DIR/checkpoint_verification.log"
+import json
+import os
+from pathlib import Path
+
+import torch
+import point_transformer_v3 as ptv3
+from utils.Traversability.models.sliced import SlicedCostHead
+
+run = Path(os.environ['RUN_DIR'])
+weights = Path(os.environ['WEIGHT_DIR'])
+summary = json.loads((run / 'summary.json').read_text())
+verification = json.loads((run / 'training_verification.json').read_text())
+resume = json.loads((run / 'resume_verification.json').read_text())
+assert summary['completed_epochs'] == verification['completed_epoch'] == 50
+assert verification['expected_epochs_complete'] and verification['best_encoder_is_trained']
+assert any(row['from_epoch'] == 1 and row['learned_encoder_restored']
+           for row in resume['continuations'])
+state = torch.load(weights / 'best.pt', map_location='cpu', weights_only=False)
+cfg = state['config']
+assert state['epoch'] == summary['selected_epoch'] and state['epoch'] > 0
+assert state['architecture'] == 'full3d_tiny_rolling_3cond_v1'
+assert state['conditions'] == ['clearance_min', 'slope_max', 'step_max']
+assert state['encoder_trainable'] and not state['frozen_features_used']
+assert cfg['window'] == {'mode': 'rolling_window', 'core_size_m': [6, 6, 5], 'context_m': 1}
+assert cfg['encoder']['name'] == 'utonia_tiny' and cfg['encoder']['feature_channels'] == 486
+encoder = ptv3.PointTransformerV3.from_preset(cfg['encoder']['name'])
+encoder.load_state_dict(state['encoder'], strict=True)
+head = SlicedCostHead(cfg)
+head.load_state_dict(state['model'], strict=True)
+assert head.conditioning == 'film' and head.condition_head[0].in_features == 3
+for name in ('initial_test', 'test'):
+    result = summary[name]
+    keys = ('score', 'cost_mae_raw', 'parameter_response', 'false_pass_pct',
+            'false_block_pct', 'false_pass_denominator', 'false_block_denominator')
+    print(name, json.dumps({key: result[key] for key in keys}, ensure_ascii=False))
+assert summary['test']['score'] < summary['initial_test']['score']
+PY
+(cd "$WEIGHT_DIR" && sha256sum best.pt last.pt) | tee "$RUN_DIR/checkpoint_sha256.txt"
+```
+
+将 `best.pt`、`requested_config.json`、`summary.json`、`training_verification.json` 和 `checkpoint_sha256.txt` 取回本机。`predictions/` 中的测试集点云使用 `[0.5, 0.6, 0.4]` 条件，可用于检查不同区域的代价分布。报告 15/50 阈值对应的误放行、误阻挡和各自分母。测试综合分低于初始化是模型质量验收，在线使用还需要通过下面的性能验收。
+
+## 5. 回到 Entry 目标机器验证在线耗时
+
+为回放另存一份 Entry YAML，按下面字段修改独立副本。`expected_epoch` 取 `summary.json` 的 `selected_epoch`，`network_python` 填目标机的网络环境解释器。这里的两个 `[6, 6, 5]` 都表示中心输出区，含上下文的编码范围是 `[8, 8, 7] m`。
+
+```yaml
+model: tiny
+context_mode: rolling_window
+box_size_m: [6.0, 6.0, 5.0]
+core_size_m: [6.0, 6.0, 5.0]
+context_m: 1.0
+condition: [0.5, 0.4, 0.2]
+models:
+  tiny:
+    checkpoint: /absolute/path/to/new/best.pt
+    expected_epoch: 1  # 示例，替换为本次 selected_epoch
+    expected_encoder: utonia_tiny
+```
+
+- 在目标机使用四份固定快照、同一新权重、同样的 KNN 和查询点，比较整窗和 `[6, 6, 3] m` 固定核心全量重算。每份、每种方式预热后测量 20 次。记录有效查询点数、编码点数、编码调用次数、每份的编码中位数和合并后的 worker 延迟 P95。验收要求整窗单次编码，四份快照的编码中位数以及合并后的 worker P95 均降低。
+- 在独立 ROS 域使用 `python3 -m common.cost.local --config "$ENTRY_YAML" --output "$REPLAY_OUTPUT"` 启动 Entry，回放同一条点云和位姿输入。`ENTRY_YAML` 指向独立配置，`REPLAY_OUTPUT` 使用尚未创建的输出目录。固定两组回放的调度参数。记录至少 20 次有效 `/trav_cost` 发布，并用 `prediction_history.jsonl` 核对有效任务 `encoder_calls=1` 以及扫描到发布的 P50/P95。空快照单独统计。
+- 核对固定测试集同一条件下的独立推理与训练导出，要求查询顺序一致、最大预测差异低于 `1e-5`。验收需要走相同的滚动坐标离散化及 BF16 编码。当前 `inference.full3d` 使用旧的 FP32 编码路径，不能直接承担这项等价性检查。
+
+服务器训练入口会生成离线指标和 checkpoint。上面三项是在线上线前的独立验收，当前仓库的 `local_tiny verify` 子命令还缺少实现。

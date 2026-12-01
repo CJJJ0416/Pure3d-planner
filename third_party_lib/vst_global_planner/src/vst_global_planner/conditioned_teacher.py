@@ -1,10 +1,4 @@
-"""Full-parameter VST teacher with five configurable teacher overrides.
-
-The full native parameter set is retained. Teacher profiles override
-safe_margin, slope_max, step_max, interval_free and standable_ratio. The
-student selects clearance_min, slope_max, step_max and stand_ratio, with
-teacher interval_free fixed to 0.5 m.
-"""
+"""Native VST supervision for three-condition and historical teacher profiles."""
 import json
 import sys
 from pathlib import Path
@@ -22,18 +16,28 @@ from tomography.kernels import (
     skeletonDistanceKernel,
     tomographyKernel,
     travKernel,
+    travKernelWithoutStandCheck,
 )
 
 VERSION = "vst_full_parameter_stand_ratio_v2"
+THREE_CONDITION_VERSION = "vst_three_conditions_v1"
+THREE_CONDITION_KEYS = ("safe_margin", "slope_max", "step_max")
+LEGACY_CONDITION_KEYS = (*THREE_CONDITION_KEYS, "interval_free", "standable_ratio")
 DEFAULT_TEACHER_CONFIG = NATIVE_ROOT / "configs/teacher_building.json"
 
 
 class ConditionedTeacher:
     def __init__(self, coord, resolution=None, slice_dh=None, ground_h=None,
-                 teacher_config=DEFAULT_TEACHER_CONFIG, grid=None):
+                 teacher_config=DEFAULT_TEACHER_CONFIG, grid=None, use_stand_check=True):
         """Build geometry once, then evaluate many robot conditions."""
         self.config = json.loads(Path(teacher_config).read_text())
         self.trav = self.config["trav"].copy()
+        self.use_stand_check = use_stand_check
+        self.condition_keys = LEGACY_CONDITION_KEYS if use_stand_check else THREE_CONDITION_KEYS
+        self.version = VERSION if use_stand_check else THREE_CONDITION_VERSION
+        if not use_stand_check:
+            self.trav.pop("standable_ratio", None)
+            self.trav.pop("kernel_size", None)
         self.resolution = float(self.config["map"]["resolution"] if resolution is None else resolution)
         self.slice_dh = float(self.config["map"]["slice_dh"] if slice_dh is None else slice_dh)
         self.ground_h = float(self.config["map"]["ground_h"] if ground_h is None else ground_h)
@@ -72,23 +76,25 @@ class ConditionedTeacher:
 
     def parameters(self, condition):
         trav = self.trav.copy()
-        trav.update(zip(["safe_margin", "slope_max", "step_max", "interval_free", "standable_ratio"],
-                        map(float, condition)))
+        if not self.use_stand_check and len(condition) != len(self.condition_keys):
+            raise ValueError(f"Expected {len(self.condition_keys)} teacher condition values")
+        trav.update(zip(self.condition_keys, map(float, condition)))
         return dict(map=dict(resolution=self.resolution, ground_h=self.ground_h, slice_dh=self.slice_dh),
                     trav=trav)
 
     def cost(self, condition):
         trav = self.parameters(condition)["trav"]
         clearance, inflation = trav["safe_margin"], trav["inflation"]
-        half_trav = int(trav["kernel_size"] / 2)
-        standable_th = int(trav["standable_ratio"] * (2 * half_trav + 1) ** 2) - 1
         nx, ny = map(int, self.shape_xy)
         raw = cp.zeros_like(self.grad_sq)
-        kernel = travKernel(
-            nx, ny, half_trav, trav["interval_min"], trav["interval_free"],
-            trav["step_max"], 1.2 * self.resolution * np.tan(trav["slope_max"]),
-            standable_th, self.cost_scale,
-        )
+        limits = (trav["interval_min"], trav["interval_free"], trav["step_max"],
+                  1.2 * self.resolution * np.tan(trav["slope_max"]))
+        if self.use_stand_check:
+            half_trav = int(trav["kernel_size"] / 2)
+            standable_th = int(trav["standable_ratio"] * (2 * half_trav + 1) ** 2) - 1
+            kernel = travKernel(nx, ny, half_trav, *limits, standable_th, self.cost_scale)
+        else:
+            kernel = travKernelWithoutStandCheck(nx, ny, *limits, self.cost_scale)
         kernel(self.interval, self.grad_sq, self.grad_max, raw, size=raw.size)
         raw[~self.valid_ground] = self.cost_scale
         # Keep the native window calculation, including its integer truncation.
@@ -134,14 +140,13 @@ class ConditionedTeacher:
 
     def metadata(self):
         return dict(
-            teacher_version=VERSION, cost_scale=self.cost_scale,
+            teacher_version=self.version, cost_scale=self.cost_scale,
             resolution=self.resolution, slice_dh=self.slice_dh,
             slice_h0=self.slice_h0, ground_h=self.ground_h,
             center=self.center.tolist(), shape=list(self.ground.shape),
             map=dict(resolution=self.resolution, ground_h=self.ground_h, slice_dh=self.slice_dh),
-            trav=self.trav.copy(), teacher_parameters=self.parameters([
-                self.trav["safe_margin"], self.trav["slope_max"],
-                self.trav["step_max"], self.trav["interval_free"], self.trav["standable_ratio"]]),
+            trav=self.trav.copy(),
+            teacher_parameters=self.parameters([self.trav[name] for name in self.condition_keys]),
             slice_export="all geometric slices before native cost-dependent simplification",
         )
 
@@ -154,7 +159,7 @@ class ConditionedTeacher:
             data=np.stack((raw, grad_x, grad_y, self.ground, self.ceiling)).astype(np.float16),
             center=self.center, resolution=self.resolution,
             slice_h0=self.slice_h0, slice_dh=self.slice_dh,
-            condition=list(condition), cost_scale=self.cost_scale, teacher_version=VERSION,
+            condition=list(condition), cost_scale=self.cost_scale, teacher_version=self.version,
             teacher_parameters=self.parameters(condition),
             channel_order=["cost", "gradient_x", "gradient_y", "ground", "ceiling"],
         )

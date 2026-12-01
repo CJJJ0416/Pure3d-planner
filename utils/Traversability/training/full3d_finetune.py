@@ -5,7 +5,6 @@ import argparse
 from collections import defaultdict
 from copy import deepcopy
 import gc
-import hashlib
 import math
 from pathlib import Path
 import random
@@ -13,18 +12,21 @@ import subprocess
 import time
 
 import numpy as np
-import point_transformer_v3 as ptv3
 import torch
 from torch.utils.data import Dataset, DataLoader
 
 from common.pointcloud_io import write_pcd
-from utils.Traversability.data.full3d_online import prepare_fixed_maps, prepare_maps
+from utils.Traversability.conditions import condition_names
+from utils.Traversability.data.full3d import prepare_fixed
+from utils.Traversability.data.full3d_online import prepare_maps
 from utils.Traversability.data.rotating import fixed_manifest, disk_bytes, generation_seeds
-from utils.Traversability.data.sliced import progress
+from utils.Traversability.data.rolling_window import CORE_SIZE, HALO, MODE, encode
+from utils.Traversability.data.sliced import progress, validate_scene_conditions
 from utils.Traversability.models.sliced import SlicedCostHead
 from utils.Traversability.training.decoupling import decoupling_loss, scene_result, macro
 from utils.Traversability.training.condition_response import response_totals
 from utils.Traversability.training.rotating import random_state, restore_random, phase_learning_rate
+from utils.Traversability.training.sliced import load_encoder
 from utils.Traversability.training.train import save_checkpoint
 from utils.pointcloud import ROOT, read_json, write_json, workspace_path
 
@@ -37,6 +39,9 @@ class OnlineBlocks(Dataset):
         self.meta = read_json(self.root / "manifest.json")
         self.scenes = {s["id"]: s for s in self.meta["scenes"]}
         self.rows = [r for r in self.meta["blocks"] if r["split"] == split]
+        condition_names(config)
+        for name in {row["scene"] for row in self.rows}:
+            validate_scene_conditions(self.root / name, self.scenes[name])
         self.bank = bank
         self.arrays = {}
 
@@ -68,6 +73,7 @@ class OnlineBlocks(Dataset):
             point_index=point_index,
             scene=name,
             block=row["id"],
+            core_lower=row["lower"],
         )
 
 
@@ -88,26 +94,11 @@ def loader(data, config, order=None):
     )
 
 
-def encode_online(encoder, coord, local, config):
+def encode_online(encoder, coord, local, config, core_lower):
     """Gradients cross feature gathers/casts. Integer geometry maps remain fixed."""
     coord = coord.to(config["device"], non_blocking=True)
     local = local.to(config["device"], non_blocking=True)
-    zero = torch.zeros_like(coord)
-    spec = config["encoder"]
-    point, inverse = ptv3.prepare(
-        coord,
-        zero,
-        zero,
-        preset=spec["name"],
-        grid_size=spec["grid_size"],
-        scale=spec["scale"],
-        pick="first",
-        device=config["device"],
-    )
-    with torch.autocast("cuda", dtype=torch.bfloat16):
-        feature = ptv3.upcast(encoder(point)).feat
-    used, back = torch.unique(inverse[local], sorted=True, return_inverse=True)
-    return feature[used].half(), back
+    return encode(encoder, coord, local, config, core_lower)
 
 
 def forward_samples(encoder, head, samples, config):
@@ -118,7 +109,9 @@ def forward_samples(encoder, head, samples, config):
     point_batch = []
     offset = 0
     for i, sample in enumerate(samples):
-        feature, back = encode_online(encoder, sample["coord"], sample["query_local"], config)
+        feature, back = encode_online(
+            encoder, sample["coord"], sample["query_local"], config, sample["core_lower"]
+        )
         features.append(feature)
         inverse.append(back + offset)
         voxel_batch.append(torch.full((len(feature),), i, dtype=torch.long, device=config["device"]))
@@ -138,7 +131,8 @@ def evaluate(encoder, head, config, split, export=None, response_path=None):
     head.eval()
     data = OnlineBlocks(config, split, None)
     pairs = next(iter(data.scenes.values()))["pairs"]
-    records = defaultdict(lambda: dict(absolute=0.0, count=0, response=np.zeros((4, 10), np.float64)))
+    names = condition_names(config)
+    records = defaultdict(lambda: dict(absolute=0.0, count=0, response=np.zeros((len(names), 10), np.float64)))
     regional = np.zeros((2, 2), np.float64)
     threshold = np.zeros(4, np.float64)
     predictions = {}
@@ -148,12 +142,13 @@ def evaluate(encoder, head, config, split, export=None, response_path=None):
         error = abs(predicted - target)
         for group, mask in enumerate([facility, ~facility]):
             regional[group] += [float(error[mask].sum()), int(mask.sum()) * target.shape[1]]
-        low = target <= 0.5
+        limit = 15 / 50
+        low = target <= limit
         high = ~low
         threshold += [
-            int(((predicted > 0.5) & low).sum()),
+            int(((predicted > limit) & low).sum()),
             int(low.sum()),
-            int(((predicted <= 0.5) & high).sum()),
+            int(((predicted <= limit) & high).sum()),
             int(high.sum()),
         ]
         for i, sample in enumerate(samples):
@@ -162,8 +157,9 @@ def evaluate(encoder, head, config, split, export=None, response_path=None):
             rec = records[name]
             rec["absolute"] += float(error[take].sum())
             rec["count"] += int(take.sum()) * target.shape[1]
-            for bank in range(2):
-                columns = slice(40 * bank, 40 * (bank + 1))
+            offset = 0
+            for bank in data.scenes[name]["banks"]:
+                columns = slice(offset, offset + len(bank))
                 rec["response"] += (
                     response_totals(
                         predicted[take, columns], target[take, columns], pairs, config["change_threshold"]
@@ -171,30 +167,32 @@ def evaluate(encoder, head, config, split, export=None, response_path=None):
                     .cpu()
                     .numpy()
                 )
+                offset += len(bank)
             if export is not None:
                 if name not in predictions:
                     predictions[name] = np.empty(data.scenes[name]["points"], np.float32)
                 predictions[name][sample["point_index"]] = predicted[take, 3].cpu().numpy()
             if response_path is not None:
+                count = len(data.scenes[name]["banks"][0])
                 if name not in curves:
                     curves[name] = dict(
-                        prediction=np.zeros(40),
-                        truth=np.zeros(40),
+                        prediction=np.zeros(count),
+                        truth=np.zeros(count),
                         points=0,
-                        conditions=sample["conditions"][:40].numpy().tolist(),
+                        conditions=sample["conditions"][:count].numpy().tolist(),
                     )
                 selected = take & facility
-                curves[name]["prediction"] += predicted[selected, :40].sum(0).cpu().numpy()
-                curves[name]["truth"] += target[selected, :40].sum(0).cpu().numpy()
+                curves[name]["prediction"] += predicted[selected, :count].sum(0).cpu().numpy()
+                curves[name]["truth"] += target[selected, :count].sum(0).cpu().numpy()
                 curves[name]["points"] += int(selected.sum())
-    per_scene = {name: scene_result(r) for name, r in records.items()}
+    per_scene = {name: scene_result(r, names) for name, r in records.items()}
     result = macro(list(per_scene.values()))
     result.update(
         per_scene=per_scene,
-        facility_mae_raw=float(50 * regional[0, 0] / regional[0, 1]),
-        background_mae_raw=float(50 * regional[1, 0] / regional[1, 1]),
-        false_block_pct=float(100 * threshold[0] / threshold[1]),
-        false_pass_pct=float(100 * threshold[2] / threshold[3]),
+        facility_mae_raw=float(50 * regional[0, 0] / regional[0, 1]) if regional[0, 1] else None,
+        background_mae_raw=float(50 * regional[1, 0] / regional[1, 1]) if regional[1, 1] else None,
+        false_block_pct=float(100 * threshold[0] / threshold[1]) if threshold[1] else None,
+        false_pass_pct=float(100 * threshold[2] / threshold[3]) if threshold[3] else None,
         false_block_denominator=int(threshold[1]),
         false_pass_denominator=int(threshold[3]),
     )
@@ -206,11 +204,16 @@ def evaluate(encoder, head, config, split, export=None, response_path=None):
             write_pcd(export / f"{name}_prediction.pcd", xyz, values)
     if response_path is not None:
         for row in curves.values():
-            row["prediction"] = (row["prediction"] / row["points"]).tolist()
-            row["truth"] = (row["truth"] / row["points"]).tolist()
+            points = row["points"]
+            for key in ("prediction", "truth"):
+                row[key] = (row[key] / points).tolist() if points else None
             row["region"] = "facility support points"
         write_json(response_path, curves)
     return result
+
+
+def generations(config):
+    return math.ceil(config["stop_epoch"] / config["rotation"]["epochs_per_generation"])
 
 
 def prepare_pool(config, generation, completed, validation):
@@ -222,7 +225,7 @@ def prepare_pool(config, generation, completed, validation):
     local["progress_context"] = dict(
         completed_epochs=completed,
         generation=generation,
-        generations_total=5,
+        generations_total=generations(config),
         generation_seeds=generation_seeds(config, generation),
         last_validation=validation,
     )
@@ -275,120 +278,91 @@ def cpu_state(module):
 
 
 def train_epoch(encoder, head, optimizer, config, epoch, step, pool, validation):
-    """训练一个 epoch 并记录损失。"""
+    """Accumulate window gradients without retaining two encoder graphs."""
     data = OnlineBlocks(config, "train", (epoch - 1) % 2)
-    order = torch.randperm(
-        len(data), generator=torch.Generator().manual_seed(config["seed"] + epoch)
-    ).tolist()
-    if len(order) % 2:
-        order += order[:1]
-    updates = len(order) // 2
-    pairs = next(iter(data.scenes.values()))["pairs"]
+    order = torch.randperm(len(data), generator=torch.Generator().manual_seed(config["seed"] + epoch)).tolist()
     output = workspace_path(config["output"])
+    if step == 0:
+        counts = {
+            (report["scene"], key): value
+            for report in pool["maps"] for key, value in report["context_sizes"].items()
+        }
+        largest = max(order, key=lambda i: counts[data.rows[i]["scene"], data.rows[i]["id"]])
+        order = [largest, *[i for i in order if i != largest]]
+    accumulation = config["accumulation_steps"]
+    updates = math.ceil(len(order) / accumulation)
+    pairs = next(iter(data.scenes.values()))["pairs"]
+    modules = {
+        "encoder": encoder, "adapter": head.adapter,
+        "condition_head": head.condition_head, "cost_head": head.cost_head,
+    }
     encoder.train()
     head.train()
-    encoder.requires_grad_(True)
     totals = defaultdict(float)
     started = time.perf_counter()
     torch.cuda.reset_peak_memory_stats()
     gradients = {}
+    before = {name: cpu_state(module) for name, module in modules.items()} if step == 0 else None
     for number, samples in enumerate(loader(data, config, order), 1):
-        first = not (output / "first_update.json").exists()
-        before = {"encoder": cpu_state(encoder), "head": cpu_state(head)} if first else None
-        optimizer.zero_grad(set_to_none=True)
+        window = (number - 1) % accumulation
+        group_size = min(accumulation, len(order) - (number - 1 - window))
+        if window == 0:
+            optimizer.zero_grad(set_to_none=True)
         predicted, target, facility, _ = forward_samples(encoder, head, samples, config)
         loss, parts = decoupling_loss(predicted, target, facility, pairs, config)
-        assert bool(torch.isfinite(loss))
-        loss.backward()
-        if first or (step + 1) % config["log_every_steps"] == 0:
-            gradients = {
-                name: gradient_norm(module)
-                for name, module in [
-                    ("encoder", encoder),
-                    ("adapter", head.adapter),
-                    ("condition_head", head.condition_head),
-                    ("cost_head", head.cost_head),
-                ]
-            }
+        if not bool(torch.isfinite(loss)):
+            raise FloatingPointError(f"Non-finite training loss at epoch {epoch}, window {number}")
+        (loss / group_size).backward()
+        for key, value in parts.items():
+            totals[key] += float(value.detach())
+        if window + 1 < group_size:
+            continue
+        first = step == 0
+        log = first or (step + 1) % config["log_every_steps"] == 0
+        if log:
+            gradients = {name: gradient_norm(module) for name, module in modules.items()}
             assert all(math.isfinite(v) for v in gradients.values()), gradients
-            if first:
-                assert all(v > 0 for v in gradients.values()), gradients
-        rate = phase_learning_rate(config, epoch - 1 + number / updates)
+        rate = phase_learning_rate(config, epoch - 1 + math.ceil(number / accumulation) / updates)
         optimizer.param_groups[0]["lr"] = rate * config["encoder_learning_rate"] / config["learning_rate"]
         optimizer.param_groups[1]["lr"] = rate
         optimizer.step()
         step += 1
         if first:
             changes = {
-                "encoder": max(
-                    float(abs(v - before["encoder"][k]).max()) for k, v in cpu_state(encoder).items()
-                )
+                name: max(float((p.detach().cpu() - before[name][key]).abs().max())
+                          for key, p in module.named_parameters())
+                for name, module in modules.items()
             }
-            current = cpu_state(head)
-            for name in ["adapter", "condition_head", "cost_head"]:
-                changes[name] = max(
-                    float(abs(v - before["head"][k]).max())
-                    for k, v in current.items()
-                    if k.startswith(name + ".")
-                )
-            assert all(v > 0 for v in changes.values())
-            write_json(
-                output / "first_update.json",
-                dict(
-                    epoch=epoch,
-                    step=step,
-                    true_batch=len(samples),
-                    conditions=target.shape[1],
-                    loss=float(loss.detach()),
-                    gradients=gradients,
-                    max_parameter_change=changes,
-                    encoder_trainable_parameters=sum(
-                        p.numel() for p in encoder.parameters() if p.requires_grad
-                    ),
-                    head_trainable_parameters=sum(p.numel() for p in head.parameters()),
-                    frozen_features_used=False,
-                ),
-            )
-        for key, value in parts.items():
-            totals[key] += float(value.detach())
-        if step % config["log_every_steps"] == 0:
+            assert all(v > 0 for v in gradients.values()) and all(v > 0 for v in changes.values())
+            write_json(output / "first_update.json", dict(
+                epoch=epoch, step=step, true_batch=group_size, conditions=target.shape[1],
+                loss=float(loss.detach()), gradients=gradients, max_parameter_change=changes,
+                largest_context_points=counts[data.rows[largest]["scene"], data.rows[largest]["id"]],
+                peak_cuda_gib=torch.cuda.max_memory_allocated() / 2**30,
+                frozen_features_used=False,
+            ))
+            del before
+        if log:
             progress(
-                config,
-                "training",
-                completed_epochs=epoch - 1,
-                epoch=epoch,
-                step=step,
-                batch=number,
-                batches_total=updates,
-                generation=pool["index"],
-                generations_total=5,
-                generation_seeds=pool["seeds"],
-                loss={k: v / number for k, v in totals.items()},
-                gradients=gradients,
-                last_validation=validation,
+                config, "training", completed_epochs=epoch - 1, epoch=epoch, step=step,
+                batch=math.ceil(number / accumulation), batches_total=updates,
+                generation=pool["index"], generations_total=generations(config),
+                generation_seeds=pool["seeds"], loss={k: v / number for k, v in totals.items()},
+                gradients=gradients, last_validation=validation,
                 learning_rates={g["name"]: g["lr"] for g in optimizer.param_groups},
                 peak_cuda_gib=torch.cuda.max_memory_allocated() / 2**30,
                 temporary_bytes=pool["temporary_bytes"],
             )
-            print(
-                f"EPOCH {epoch}/50 BATCH {number}/{updates} STEP {step} LOSS {float(loss.detach()):.6f}",
-                flush=True,
-            )
+            print(f"EPOCH {epoch}/{config['stop_epoch']} WINDOW {number}/{len(order)} "
+                  f"STEP {step} LOSS {float(loss.detach()):.6f}", flush=True)
     torch.cuda.synchronize()
     return (
         dict(
-            epoch=epoch,
-            step=step,
-            bank=(epoch - 1) % 2,
-            generation=pool["index"],
-            seeds=pool["seeds"],
-            training_blocks=len(data),
-            updates=updates,
-            loss={k: v / updates for k, v in totals.items()},
-            elapsed_s=time.perf_counter() - started,
+            epoch=epoch, step=step, bank=(epoch - 1) % 2, generation=pool["index"],
+            seeds=pool["seeds"], training_blocks=len(data), updates=updates,
+            loss={k: v / len(order) for k, v in totals.items()}, elapsed_s=time.perf_counter() - started,
             learning_rates={g["name"]: g["lr"] for g in optimizer.param_groups},
-            peak_cuda_gib=torch.cuda.max_memory_allocated() / 2**30,
-            gradients=gradients,
+            peak_cuda_gib=torch.cuda.max_memory_allocated() / 2**30, gradients=gradients,
             encoder_frozen=False,
         ),
         step,
@@ -400,20 +374,20 @@ def train(config, resume=False, stop_after_epoch=None):
     root = workspace_path(config["data"])
     output = workspace_path(config["output"])
     output.mkdir(parents=True, exist_ok=True)
-    reference = workspace_path(config["frozen_reference_run"])
-    source = workspace_path(config["source_run"]) / "best.pt"
+    window = config["window"]
+    if window.get("mode") != MODE or tuple(window["core_size_m"]) != CORE_SIZE or window["context_m"] != HALO:
+        raise ValueError("Tiny fine-tuning requires the rolling 8 x 8 x 7 m window")
+    if config["batch_size"] != 1 or config["accumulation_steps"] < 1:
+        raise ValueError("Use one moving window per forward pass")
     write_json(output / "config.json", config)
     random.seed(config["seed"])
     np.random.seed(config["seed"])
     torch.manual_seed(config["seed"])
-    initial_state = torch.load(source, map_location="cpu", weights_only=False)
-    assert initial_state["epoch"] == 90
-    encoder = ptv3.PointTransformerV3.from_preset(config["encoder"]["name"]).to(config["device"])
-    encoder.precision = "fp32"
-    encoder.load_state_dict(initial_state["encoder"])
-    encoder.requires_grad_(True)
+    encoder = load_encoder(dict(config, device="cpu"))
+    initial_encoder = cpu_state(encoder)
+    encoder.to(config["device"]).requires_grad_(True)
+    torch.manual_seed(config["seed"])
     head = SlicedCostHead(config).to(config["device"])
-    head.load_state_dict(initial_state["model"])
     optimizer = torch.optim.AdamW(
         [
             dict(params=encoder.parameters(), lr=config["encoder_minimum_learning_rate"], name="encoder"),
@@ -448,9 +422,10 @@ def train(config, resume=False, stop_after_epoch=None):
         write_json(output / "resume_verification.json", check)
     else:
         fixed = deepcopy(config)
-        fixed["fixed_data"] = str(prepare_fixed_maps(config))
+        fixed["fixed_data"] = str(prepare_fixed(config))
         if not (root / "manifest.json").exists():
             write_json(root / "manifest.json", fixed_manifest(fixed))
+        prepare_maps(config)
         initial = evaluate(
             encoder,
             head,
@@ -459,29 +434,16 @@ def train(config, resume=False, stop_after_epoch=None):
             output / "initial_validation_predictions",
             output / "baseline_responses.json",
         )
-        frozen_initial = read_json(reference / "initial_val.json")
-        differences = []
-        for p in (output / "initial_validation_predictions").glob("*.npy"):
-            differences.append(
-                float(abs(np.load(p) - np.load(reference / "initial_validation_predictions" / p.name)).max())
-            )
-        initial_check = dict(
-            score_difference=abs(initial["score"] - frozen_initial["score"]),
-            raw_mae_difference=abs(initial["cost_mae_raw"] - frozen_initial["cost_mae_raw"]),
-            maximum_prediction_difference=max(differences),
+        write_json(output / "initialization_verification.json", dict(
+            encoder_sha256=config["encoder"]["sha256"],
+            head_initialization="random",
             encoder_weights_equal=all(
-                torch.equal(v.cpu(), initial_state["encoder"][k]) for k, v in encoder.state_dict().items()
+                torch.equal(v.cpu(), initial_encoder[k]) for k, v in encoder.state_dict().items()
             ),
-        )
-        assert (
-            initial_check["score_difference"] < 1e-5 and initial_check["maximum_prediction_difference"] < 1e-5
-        ), initial_check
-        write_json(output / "initialization_verification.json", initial_check)
+        ))
         write_json(output / "initial_val.json", initial)
         write_json(output / "history.json", [])
-        write_json(
-            output / "resume_verification.json", dict(source_epoch=90, fresh_optimizer=True, continuations=[])
-        )
+        write_json(output / "resume_verification.json", dict(source_epoch=0, fresh_optimizer=True, continuations=[]))
         history = []
         start = 1
         step = 0
@@ -490,7 +452,6 @@ def train(config, resume=False, stop_after_epoch=None):
             "UNFROZEN INITIAL VALIDATION",
             initial["cost_mae_raw"],
             initial["score"],
-            initial_check,
             flush=True,
         )
 
@@ -516,8 +477,8 @@ def train(config, resume=False, stop_after_epoch=None):
             generation=pool,
             conditions=config["condition_names"],
             condition_scale=config["condition_scale"],
-            source_checkpoint=str(source),
-            source_epoch=90,
+            source_checkpoint=config["encoder"]["weights"],
+            source_epoch=0,
             encoder_trainable=True,
             frozen_features_used=False,
             geometry_contract="Full 3D contexts and native support queries, map metres, trainable Tiny",
@@ -531,7 +492,7 @@ def train(config, resume=False, stop_after_epoch=None):
     target = config["stop_epoch"]
     for epoch in range(start, target + 1):
         previous = history[-1]["validation"] if history else initial
-        pool = prepare_pool(config, (epoch - 1) // 10, epoch - 1, previous)
+        pool = prepare_pool(config, (epoch - 1) // config["rotation"]["epochs_per_generation"], epoch - 1, previous)
         row, step = train_epoch(encoder, head, optimizer, config, epoch, step, pool, previous)
         validation = evaluate(encoder, head, config, "val")
         row["validation"] = validation
@@ -552,7 +513,7 @@ def train(config, resume=False, stop_after_epoch=None):
             epoch=epoch,
             step=step,
             generation=pool["index"],
-            generations_total=5,
+            generations_total=generations(config),
             loss=row["loss"],
             last_validation=validation,
             best_score=best,
@@ -576,7 +537,10 @@ def train(config, resume=False, stop_after_epoch=None):
         encoder, head, config, "val", output / "validation_predictions", output / "final_responses.json"
     )
     test = evaluate(encoder, head, config, "test", output / "predictions")
-    frozen = read_json(reference / "summary.json")
+    torch.manual_seed(config["seed"])
+    initial_head = SlicedCostHead(config).to(config["device"])
+    encoder.load_state_dict(initial_encoder)
+    initial_test = evaluate(encoder, initial_head, config, "test", output / "initial_predictions")
     write_json(
         output / "summary.json",
         dict(
@@ -585,33 +549,30 @@ def train(config, resume=False, stop_after_epoch=None):
             initial_validation=initial,
             best_validation=validation,
             test=test,
-            frozen_validation=frozen["best_validation"],
-            frozen_test=frozen["test"],
-            new_scenes=20,
-            generations=5,
-            scheduler_budget_epochs=100,
+            initial_test=initial_test,
+            new_scenes=generations(config) * config["rotation"]["scenes_per_generation"],
+            generations=generations(config),
+            scheduler_budget_epochs=config["epochs"],
             best_checkpoint=str(output / "best.pt"),
             last_checkpoint=str(output / "last.pt"),
         ),
     )
     last = torch.load(output / "last.pt", map_location="cpu", weights_only=False)
-    changed = [k for k, v in last["encoder"].items() if not torch.equal(v, initial_state["encoder"][k])]
+    changed = [k for k, v in last["encoder"].items() if not torch.equal(v, initial_encoder[k])]
     check = dict(
         completed_epoch=last["epoch"],
         selected_epoch=selected["epoch"],
         last_step=last["step"],
-        expected_epochs_complete=[r["epoch"] for r in history] == list(range(1, 51)),
+        expected_epochs_complete=[r["epoch"] for r in history] == list(range(1, target + 1)),
         expected_step=sum(r["updates"] for r in history),
-        same_update_count_as_frozen=last["step"]
-        == read_json(reference / "training_verification.json")["last_step"],
         encoder_updated_keys=len(changed),
         encoder_total_state_keys=len(last["encoder"]),
         encoder_is_trained=bool(changed),
         best_encoder_is_trained=any(
-            not torch.equal(v, initial_state["encoder"][k]) for k, v in selected["encoder"].items()
+            not torch.equal(v, initial_encoder[k]) for k, v in selected["encoder"].items()
         ),
         maximum_encoder_change=max(
-            float(abs(last["encoder"][k] - initial_state["encoder"][k]).max()) for k in changed
+            float(abs(last["encoder"][k] - initial_encoder[k]).max()) for k in changed
         ),
         optimizer_steps=sorted({int(v["step"]) for v in last["optimizer"]["state"].values()}),
         final_learning_rates={g["name"]: g["lr"] for g in last["optimizer"]["param_groups"]},
@@ -620,10 +581,11 @@ def train(config, resume=False, stop_after_epoch=None):
     )
     assert (
         check["expected_epochs_complete"]
-        and check["same_update_count_as_frozen"]
+        and check["last_step"] == check["expected_step"]
         and check["encoder_is_trained"]
     )
     write_json(output / "training_verification.json", check)
+    progress(config, "complete", completed_epochs=target, last_validation=validation)
 
 
 def main():

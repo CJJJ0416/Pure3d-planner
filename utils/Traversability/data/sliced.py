@@ -10,6 +10,8 @@ import time
 import numpy as np
 
 from common.pointcloud_io import read_pcd_xyz, write_pcd
+from utils.Traversability.conditions import CONDITION_NAMES, condition_names
+from utils.Traversability.data.rolling_window import MODE, windows
 from utils.pointcloud import ROOT, read_json, spatial_blocks, workspace_path, write_json
 
 
@@ -60,20 +62,44 @@ def make_teacher(config, pcd):
     sys.path.insert(0, str(ROOT / "third_party_lib/vst_global_planner/src"))
     from vst_global_planner.conditioned_teacher import ConditionedTeacher
 
-    return ConditionedTeacher(read_pcd_xyz(pcd), teacher_config=workspace_path(config["teacher_config"]))
+    return ConditionedTeacher(
+        read_pcd_xyz(pcd),
+        teacher_config=workspace_path(config["teacher_config"]),
+        use_stand_check=False,
+    )
 
 
-def save_blocks(folder, coord, scene_id, split, config):
+def validate_scene_conditions(folder, scene):
+    """Reject reused labels made for a different teacher or condition schema."""
+    values = np.load(folder / "conditions.npy", mmap_mode="r")
+    profiles = scene["profiles"]
+    if values.shape != (len(profiles), len(CONDITION_NAMES)) or any(
+        len(profile["condition"]) != len(CONDITION_NAMES) for profile in profiles
+    ):
+        raise ValueError(f"{folder}: incompatible condition labels. Regenerate supervision in a new data directory.")
+
+
+def save_blocks(folder, coord, scene_id, split, config, seed=0):
     """把场景查询按三维块切分，并保存块索引与元数据。"""
     rows = []
-    for number, (indices, core, lower) in enumerate(
-        spatial_blocks(coord, config["window"]["core_size_m"], config["window"]["context_m"])
-    ):
+    if config["window"].get("mode") == MODE:
+        blocks = (
+            (indices, np.arange(len(indices)), lower)
+            for indices, lower in windows(coord, seed, split == "train")
+        )
+    else:
+        blocks = (
+            (indices, np.flatnonzero(core), lower)
+            for indices, core, lower in spatial_blocks(
+                coord, config["window"]["core_size_m"], config["window"]["context_m"]
+            )
+        )
+    for number, (indices, core, lower) in enumerate(blocks):
         name = f"block_{number:05d}"
         np.savez(
             folder / (name + ".npz"),
             context_index=indices,
-            core_local=np.flatnonzero(core),
+            core_local=core,
             point_index=indices[core],
         )
         rows.append(
@@ -81,7 +107,7 @@ def save_blocks(folder, coord, scene_id, split, config):
                 id=name,
                 scene=scene_id,
                 split=split,
-                points=int(core.sum()),
+                points=len(core),
                 context_points=len(indices),
                 lower=lower.tolist(),
             )
@@ -91,6 +117,7 @@ def save_blocks(folder, coord, scene_id, split, config):
 
 def prepare_inference(config, pcd, output):
     """为新建筑准备推理用的几何、近邻和分块文件。"""
+    condition_names(config)
     output.mkdir(parents=True, exist_ok=True)
     teacher = make_teacher(config, pcd)
     coord, layer_cell = geometry_cloud(teacher.ground, teacher.center, teacher.resolution, teacher.slice_dh)
@@ -116,6 +143,7 @@ def prepare(config):
     from utils.Traversability.data.stair_regions import legacy_stair_mask
     from vst_global_planner.tomogram_cloud import tomogram_points
 
+    condition_names(config)
     root = workspace_path(config["data"])
     root.mkdir(parents=True, exist_ok=True)
     source = workspace_path(config["source_data"])
@@ -127,6 +155,7 @@ def prepare(config):
         folder.mkdir(exist_ok=True)
         if (folder / "ready.json").exists():
             ready = read_json(folder / "ready.json")
+            validate_scene_conditions(folder, ready["scene"])
             metadata["scenes"].append(ready["scene"])
             metadata["blocks"].extend(ready["blocks"])
             continue
@@ -175,13 +204,11 @@ def prepare(config):
         assert same_xyz, "All condition labels must use the shared native slice XYZ."
         np.save(folder / "coord.npy", coord)
         np.save(folder / "layer_cell.npy", layer_cell)
-        np.save(
-            folder / "conditions.npy",
-            np.asarray([p["condition"] for p in profiles], np.float32)[:, [0, 1, 2, 4]],
-        )
+        conditions = np.asarray([p["condition"] for p in profiles], np.float32)
+        np.save(folder / "conditions.npy", conditions)
         facility = legacy_stair_mask(coord, scene)
         np.save(folder / "facility.npy", facility)
-        rows = save_blocks(folder, coord, old["id"], old["split"], config)
+        rows = save_blocks(folder, coord, old["id"], old["split"], config, old["seed"])
         record = dict(
             id=old["id"],
             split=old["split"],

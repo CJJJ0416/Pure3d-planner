@@ -8,12 +8,14 @@ import numpy as np
 from common.mapping.core import block_name, partition
 from common.mapping.core import Snapshot
 from Simulator.unitree_gazebo.scripts.frame_config import rotation_matrix
+from utils.Traversability.conditions import condition_names, validate_condition_vector
 from utils.Traversability.data.encoding_frame import PREPROCESSING, block_frame
+from utils.Traversability.data.rolling_window import MODE, encode, inside
 
 
 class BlockCostPredictor:
     def __init__(self, checkpoint, condition, size, context, device='cuda:0', expected_epoch=56,
-                 expected_encoder='utonia_small'):
+                 expected_encoder='utonia_small', context_mode=None):
         import torch
         import point_transformer_v3 as ptv3
         from utils.Traversability.models.sliced import SlicedCostHead
@@ -28,6 +30,10 @@ class BlockCostPredictor:
             stream.seek(0)
             state = torch.load(stream, map_location='cpu', weights_only=False)
         self.config = deepcopy(state['config'])
+        self.window_mode = self.config['window'].get('mode')
+        if (self.window_mode == MODE) != (context_mode == MODE):
+            raise ValueError('Entry context_mode must match the checkpoint window mode')
+        validate_condition_vector(condition, condition_names(self.config))
         if state['epoch'] != expected_epoch:
             raise ValueError(f'Expected epoch {expected_epoch}; checkpoint contains {state["epoch"]}')
         if self.config['encoder']['name'] != expected_encoder:
@@ -52,6 +58,7 @@ class BlockCostPredictor:
         self.metadata = dict(checkpoint=str(checkpoint), sha256=digest, epoch=state['epoch'],
                              architecture=state['architecture'], encoder=self.config['encoder'],
                              condition=list(condition), core_size_m=list(size), context_m=context,
+                             window_mode=self.window_mode,
                              inference=dict(encoder_precision=self.encoder.precision, device=str(device)),
                              encoder_preprocessing=self.encoder_preprocessing,
                              preprocessing='world-voxel first representative + checkpoint metric coordinates + world-aligned integer grid + nearest representative',
@@ -62,7 +69,8 @@ class BlockCostPredictor:
         self.torch.cuda.synchronize()
         return time.perf_counter()
 
-    def predict(self, coord, force_full=False, query_range=None, query_indices=None, return_features=False):
+    def predict(self, coord, force_full=False, query_range=None, query_indices=None, return_features=False,
+                context_metadata=None):
         import torch
         from utils.Traversability.data.voxel_hash import representatives, VoxelHash
         from utils.Traversability.training.full3d_cache import encode_context
@@ -85,21 +93,46 @@ class BlockCostPredictor:
             if not 0 <= first_row < last_row <= len(coord):
                 raise ValueError('Invalid query range')
             query = coord[first_row:last_row]
+        if self.window_mode == MODE:
+            if context_metadata is None:
+                raise ValueError('Rolling prediction requires the ROI bounds')
+            lower = np.asarray(context_metadata['roi_lower'], dtype=np.float64)
+            upper = np.asarray(context_metadata['roi_upper'], dtype=np.float64)
+            if (lower.shape != (3,) or upper.shape != (3,) or not np.allclose(upper - lower, self.size)
+                    or not inside(query, lower, upper).all()
+                    or not inside(coord, lower - self.context, upper + self.context).all()):
+                raise ValueError('Rolling points do not match the configured input and query windows')
         started = self._clock()
         with torch.inference_mode():
             raw = torch.from_numpy(np.array(coord, copy=True)).to(self.device)
             points, original, keys, low, shape = representatives(raw, self.config['geometry_voxel_size_m'])
             voxel_s = self._clock() - started
             tick = self._clock()
-            table = VoxelHash(points, original, keys, low, shape, self.config['geometry_voxel_size_m'])
-            source = torch.empty(len(query), device=self.device, dtype=torch.long)
-            for first in range(0, len(query), 262144):
-                last = min(first + 262144, len(query))
-                query_points = (raw[first_row+first:first_row+last] if query_indices is None else
-                                raw[torch.as_tensor(query_indices[first:last].copy(),device=self.device,dtype=torch.long)])
-                source[first:last] = table.query(query_points)[0]
+            if len(points) == len(raw):
+                # Each query is a row of raw and is its own zero-distance representative.
+                by_row = torch.empty_like(original)
+                by_row[original] = torch.arange(len(original), device=self.device)
+                source = (by_row[first_row:last_row] if query_indices is None else
+                          by_row[torch.as_tensor(query_indices.copy(), device=self.device, dtype=torch.long)])
+                del by_row
+                correspondence_mode = 'exact_input_row'
+            else:
+                table = VoxelHash(points, original, keys, low, shape, self.config['geometry_voxel_size_m'])
+                source = torch.empty(len(query), device=self.device, dtype=torch.long)
+                for first in range(0, len(query), 262144):
+                    last = min(first + 262144, len(query))
+                    query_points = (raw[first_row+first:first_row+last] if query_indices is None else
+                                    raw[torch.as_tensor(query_indices[first:last].copy(),device=self.device,dtype=torch.long)])
+                    source[first:last] = table.query(query_points)[0]
+                del table
+                correspondence_mode = 'exact_voxel_hash'
             correspondence_s = self._clock() - tick
-            del table, keys, raw, original
+            del keys, raw, original
+            if self.window_mode == MODE:
+                return self._predict_rolling(
+                    points, source, lower, len(coord), started, voxel_s, correspondence_s,
+                    correspondence_mode, return_features,
+                )
             prediction = np.empty(len(query), np.float32)
             feature_width = self.head.cost_head[0].in_features
             planning = np.empty((len(query), feature_width), np.float16) if return_features else None
@@ -173,9 +206,45 @@ class BlockCostPredictor:
             geometry_points=len(points), blocks=blocks,
             encoder_calls=calls, encoder_calls_total=self.encoder_calls, cache_hits=hits,
             encoder_preprocessing=self.encoder_preprocessing,
+            correspondence_mode=correspondence_mode,
             timing=dict(voxel_s=voxel_s, correspondence_s=correspondence_s, grouping_s=grouping_s,
                         encoding_s=encoding_s, head_s=head_s, stitching_s=mapping_s,
                         total_s=self._clock() - started))
+        return (prediction, planning, report) if return_features else (prediction, report)
+
+    def _predict_rolling(self, points, source, lower, input_count, started, voxel_s,
+                         correspondence_s, correspondence_mode, return_features):
+        torch = self.torch
+        diagnostics = {}
+        tick = self._clock()
+        features, back = encode(self.encoder, points, source, self.config, lower, diagnostics)
+        encoding_s = self._clock() - tick
+        tick = self._clock()
+        result = self.head(
+            features, self.condition, torch.zeros(len(features), device=self.device, dtype=torch.long),
+            return_features=return_features,
+        )
+        if return_features:
+            cost, feature = result
+            planning = feature[back, 0].half().cpu().numpy()
+        else:
+            cost = result
+        prediction = cost[back, 0].cpu().numpy()
+        if not np.isfinite(prediction).all():
+            raise ValueError('Nonfinite network prediction')
+        head_s = self._clock() - tick
+        self.encoder_calls += 1
+        report = dict(
+            points=len(source), context_points=input_count, geometry_points=len(points),
+            blocks=[dict(id=MODE, points=len(source), context_representatives=len(points),
+                         cache_hit=False, **diagnostics)],
+            encoder_calls=1, encoder_calls_total=self.encoder_calls, cache_hits=0,
+            window_mode=MODE, encoder_preprocessing=self.encoder_preprocessing,
+            correspondence_mode=correspondence_mode,
+            timing=dict(voxel_s=voxel_s, correspondence_s=correspondence_s, grouping_s=0.,
+                        encoding_s=encoding_s, head_s=head_s, stitching_s=0.,
+                        total_s=self._clock() - started),
+        )
         return (prediction, planning, report) if return_features else (prediction, report)
 
 

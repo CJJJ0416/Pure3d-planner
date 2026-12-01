@@ -11,7 +11,8 @@ import time
 
 import numpy as np
 
-from utils.Traversability.data.sliced import prepare, progress
+from utils.Traversability.conditions import condition_names
+from utils.Traversability.data.sliced import prepare, progress, validate_scene_conditions
 from utils.pointcloud import ROOT, read_json, workspace_path, write_json
 
 
@@ -34,6 +35,9 @@ def fixed_manifest(config):
     fixed = workspace_path(config["fixed_data"])
     metadata = read_json(fixed / "manifest.json")
     scenes = [s for s in metadata["scenes"] if s["split"] in ["val", "test"]]
+    condition_names(config)
+    for scene in scenes:
+        validate_scene_conditions(fixed / scene["id"], scene)
     for scene in scenes:
         link = root / scene["id"]
         if not link.is_symlink():

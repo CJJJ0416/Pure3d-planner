@@ -4,18 +4,23 @@ import argparse
 from copy import deepcopy
 from pathlib import Path
 
+from utils.Traversability.conditions import condition_names
 from utils.Traversability.data.rotating import prepare_generation
+from utils.Traversability.data.sliced import validate_scene_conditions
 from utils.pointcloud import read_json, workspace_path, write_json
 
 
 def prepare_fixed(config):
     """把固定建筑场景整理成完整三维训练所需的 fixed 数据目录。"""
     root = workspace_path(config["data"]) / "fixed"
-    root.mkdir(parents=True, exist_ok=True)
     source = workspace_path(config["fixed_data"])
     metadata = read_json(source / "manifest.json")
     metadata["scenes"] = [s for s in metadata["scenes"] if s["split"] in ["val", "test"]]
     metadata["blocks"] = [s for s in metadata["blocks"] if s["split"] in ["val", "test"]]
+    condition_names(config)
+    for scene in metadata["scenes"]:
+        validate_scene_conditions(source / scene["id"], scene)
+    root.mkdir(parents=True, exist_ok=True)
     metadata.update(architecture=config["architecture"], config=config)
     for scene in metadata["scenes"]:
         folder = root / scene["id"]

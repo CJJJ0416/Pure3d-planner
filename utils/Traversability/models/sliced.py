@@ -3,6 +3,8 @@
 import torch
 from torch import nn
 
+from utils.Traversability.conditions import condition_names
+
 
 class SlicedCostHead(nn.Module):
     """冻结 Tiny 特征上的点对齐 Adapter、FiLM 条件化与代价头。"""
@@ -10,10 +12,12 @@ class SlicedCostHead(nn.Module):
     def __init__(self, config):
         super().__init__()
         self.conditioning = config["conditioning"]
+        self.condition_names = condition_names(config)
+        count = len(self.condition_names)
         channels = config.get("encoder", {}).get("feature_channels", 486)
         self.adapter = nn.Sequential(nn.Linear(channels, 256), nn.LayerNorm(256), nn.GELU())
-        self.condition_head = nn.Sequential(nn.Linear(4, 64), nn.GELU(), nn.Linear(64, 512))
-        inputs = 260 if self.conditioning == "concat" else 256
+        self.condition_head = nn.Sequential(nn.Linear(count, 64), nn.GELU(), nn.Linear(64, 512))
+        inputs = 256 + count if self.conditioning == "concat" else 256
         self.cost_head = nn.Sequential(
             nn.Linear(inputs, 128), nn.GELU(), nn.Linear(128, 64), nn.GELU(), nn.Linear(64, 1)
         )
@@ -21,6 +25,8 @@ class SlicedCostHead(nn.Module):
 
     def forward(self, features, conditions, voxel_batch, return_features=False):
         """对体素特征做 Adapter/FiLM 条件化并输出逐点代价。"""
+        if conditions.shape[-1] != len(self.condition_names):
+            raise ValueError("Expected conditions in order " + ", ".join(self.condition_names))
         geometry = self.adapter(features.float())
         scaled = conditions / self.condition_scale
         gamma, beta = self.condition_head(scaled).chunk(2, dim=-1)

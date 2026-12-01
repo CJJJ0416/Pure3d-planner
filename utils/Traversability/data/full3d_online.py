@@ -11,6 +11,7 @@ import numpy as np
 
 from utils.Traversability.data.full3d import prepare_fixed
 from utils.Traversability.data.rotating import prepare_generation
+from utils.Traversability.data.rolling_window import MODE
 from utils.Traversability.data.sliced import progress
 from utils.pointcloud import read_json, workspace_path, write_json
 
@@ -123,6 +124,7 @@ def prepare_maps(config):
         maps.mkdir(exist_ok=True)
         rows = [b for b in meta["blocks"] if b["scene"] == scene["id"]]
         count = 0
+        context_sizes = {}
         for row in rows:
             lower = torch.tensor(row["lower"], device=config["device"])
             index = torch.nonzero(
@@ -140,7 +142,9 @@ def prepare_maps(config):
                 point_index=point_index,
             )
             count += len(point_index)
-        assert count == len(query)
+            context_sizes[row["id"]] = len(index)
+        if scene["split"] != "train" or config["window"].get("mode") != MODE:
+            assert count == len(query)
         torch.cuda.synchronize()
         report = dict(
             complete=True,
@@ -149,6 +153,7 @@ def prepare_maps(config):
             geometry_points=len(points),
             query_points=len(query),
             blocks=len(rows),
+            context_sizes=context_sizes,
             geometry_and_indices_only=True,
             frozen_features_used=False,
             maximum_match_m=float(distance.max()),
@@ -177,8 +182,9 @@ def main():
     local = deepcopy(config)
     local["fixed_data"] = str(prepare_fixed(config))
     prepare_generation(local, args.generation)
-    checks = verify_generation(config)
-    write_json(workspace_path(config["output"]) / "data_verification" / f"{args.generation:02d}.json", checks)
+    if config["window"].get("mode") != MODE:
+        checks = verify_generation(config)
+        write_json(workspace_path(config["output"]) / "data_verification" / f"{args.generation:02d}.json", checks)
 
 
 if __name__ == "__main__":

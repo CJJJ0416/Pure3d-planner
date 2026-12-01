@@ -15,8 +15,8 @@ def load_local_config(path, model=None):
     cfg.setdefault('context_mode', 'stable_core')
     # Old session files may carry removed preprocessing switches.
     cfg.pop('encoder_preprocessing', None)
-    if cfg['context_mode'] not in ('stable_core', 'roi_clipped'):
-        raise ValueError('context_mode must be stable_core or roi_clipped')
+    if cfg['context_mode'] not in ('stable_core', 'roi_clipped', 'rolling_window'):
+        raise ValueError('Unknown context_mode')
     cfg['model'] = model or cfg['model']
     cfg.update(cfg['models'][cfg['model']])
     if cfg['frame'] != 'world' or cfg['source_frame'] != 'camera_init':
@@ -42,10 +42,14 @@ def load_local_config(path, model=None):
     cfg.setdefault('cache_publish_hz', 2.)
     from common.mapping.box import LioBox
     LioBox(cfg['box_size_m'], cfg['voxel_m'], cfg['box_shift_m'])
+    if cfg['context_mode'] == 'rolling_window':
+        if (tuple(cfg['box_size_m']) != (6., 6., 5.) or tuple(cfg['core_size_m']) != (6., 6., 5.)
+                or cfg['context_m'] != 1.):
+            raise ValueError('Rolling cost requires a 6 x 6 x 5 m core and a 1 m halo')
     for key in ('voxel_m', 'period_s', 'max_input_age_s', 'max_result_age_s', 'max_pose_age_s', 'cache_publish_hz'):
         if not np.isfinite(cfg[key]) or cfg[key] <= 0:
             raise ValueError(f'Invalid {key}')
-    if cfg['max_voxels'] <= 0 or len(cfg['condition']) != 4 or not np.isfinite(cfg['condition']).all():
+    if cfg['max_voxels'] <= 0 or len(cfg['condition']) != 3 or not np.isfinite(cfg['condition']).all():
         raise ValueError('Invalid local point budget/condition')
     if cfg['expected_encoder'] not in ('utonia_small', 'utonia_tiny'):
         raise ValueError('Unsupported local model')
@@ -163,7 +167,7 @@ class ContextVoxelMap:
         self.size = np.asarray(core_size, dtype=float)
         if self.size.shape != (3,) or not np.isfinite(self.size).all() or np.any(self.size <= 0):
             raise ValueError('Invalid context core size')
-        if not np.isfinite(halo) or halo <= 0 or mode not in ('stable_core', 'roi_clipped'):
+        if not np.isfinite(halo) or halo <= 0 or mode not in ('stable_core', 'roi_clipped', 'rolling_window'):
             raise ValueError('Invalid context mode/halo')
         self.halo, self.mode = float(halo), mode
         self.native = LocalVoxelMap(voxel_m, max_voxels)
@@ -190,6 +194,8 @@ class ContextVoxelMap:
             self.core_upper = np.ceil(upper/self.size).astype(np.int64)
             context_lower = self.core_lower*self.size-self.halo if self.mode == 'stable_core' else lower
             context_upper = self.core_upper*self.size+self.halo if self.mode == 'stable_core' else upper
+            if self.mode == 'rolling_window':
+                context_lower, context_upper = lower - self.halo, upper + self.halo
             self.native.set_bounds(context_lower, context_upper)
             self.native._check(self.native.lib.local_voxels_query_bounds(
                 self.native.handle, lower.ctypes.data, upper.ctypes.data))
